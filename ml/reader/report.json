@@ -1,0 +1,54 @@
+{
+  "test": {
+    "homes": 800,
+    "pixelsRight": 0.979,
+    "meanIoU": 0.871,
+    "iou": {
+      "outside": 0.984,
+      "wall": 0.901,
+      "door": 0.737,
+      "window": 0.821,
+      "living": 0.954,
+      "bedroom": 0.96,
+      "bathroom": 0.92,
+      "kitchen": 0.905,
+      "veranda": 0.655
+    },
+    "rooms": 6465,
+    "roomsFound": 0.921,
+    "typeRightWhenFound": 0.993,
+    "extraRoomsPerHome": 0.665,
+    "wholeHomeRight": 0.495,
+    "withoutVerandas": {
+      "rooms": 5421,
+      "foundWithRightType": 0.957,
+      "wholeHomeRight": 0.685
+    }
+  },
+  "test_varied": {
+    "homes": 800,
+    "pixelsRight": 0.976,
+    "meanIoU": 0.838,
+    "iou": {
+      "outside": 0.986,
+      "wall": 0.886,
+      "door": 0.71,
+      "window": 0.776,
+      "living": 0.934,
+      "bedroom": 0.936,
+      "bathroom": 0.886,
+      "kitchen": 0.795,
+      "veranda": 0.632
+    },
+    "rooms": 6455,
+    "roomsFound": 0.887,
+    "typeRightWhenFound": 0.981,
+    "extraRoomsPerHome": 0.798,
+    "wholeHomeRight": 0.376,
+    "withoutVerandas": {
+      "rooms": 5416,
+      "foundWithRightType": 0.914,
+      "wholeHomeRight": 0.555
+    }
+  }
+}
