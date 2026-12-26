@@ -7,9 +7,9 @@ services:
       POSTGRES_DB: niwahana
     volumes:
       - data:/var/lib/postgresql/data
-    # Only this computer can reach the database. Port 5433 avoids a clash with a local PostgreSQL.
+    # Only this computer can reach the database. Set DB_PORT in .env if this port is taken.
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${DB_PORT:-54329}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U niwahana"]
       interval: 5s

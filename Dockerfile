@@ -1,7 +1,12 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# Downloaded packages are kept between builds, and dropped connections are tried again.
+RUN --mount=type=cache,target=/root/.npm \
+    for i in 1 2 3 4; do \
+      npm ci --prefer-offline --no-audit --no-fund --maxsockets=5 --fetch-retries=5 && exit 0; \
+      echo "Download interrupted, trying again ($i)"; sleep 5; \
+    done; exit 1
 
 FROM node:22-alpine AS build
 WORKDIR /app
