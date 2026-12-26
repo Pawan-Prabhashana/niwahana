@@ -105,20 +105,22 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
 
   if (bad) return <div className="grid h-full place-items-center p-8 text-center text-soft">{t('no3d')}</div>;
   const here = project.rooms.filter((r) => r.built || (stageOf[r.id] ?? 99) <= stage);
+  /** Where the house has little room, buttons show only their icon. */
+  const tight = '@max-[44rem]:sr-only';
   const chip = 'inline-flex min-h-10 items-center gap-1.5 bg-white/95 px-3 text-[0.9375rem] font-semibold text-ink shadow-sm hover:bg-sky aria-pressed:bg-navy aria-pressed:text-white';
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div className="@container relative h-full w-full overflow-hidden">
       <div ref={host} role="img" aria-label={label} className="h-full w-full" />
       {!ready && <div className="absolute inset-0 grid place-items-center text-soft" aria-live="polite">{t('loading')}</div>}
       {ready && !plain && (
         <>
           <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2">
-            {!inWalk && <button type="button" className={chip} aria-pressed={roof} onClick={() => setRoof(!roof)}><Home size={17} aria-hidden /> {t('roofOn')}</button>}
-            <button type="button" className={chip} aria-pressed={sunOpen} aria-expanded={sunOpen} onClick={() => setSunOpen(!sunOpen)}><Sun size={17} aria-hidden /> {t('sunOpen')}</button>
-            <button type="button" className={chip} aria-pressed={lane} onClick={() => setAround({ ...around, [inWalk ? 'walk' : 'orbit']: !lane })}><Trees size={17} aria-hidden /> <span className="max-sm:sr-only">{t('around')}</span></button>
-            <button type="button" className={chip} aria-pressed={mode === 'tour'} onClick={() => scene.current?.setMode(mode === 'tour' ? 'orbit' : 'tour')}>
-              {mode === 'tour' ? <Square size={15} aria-hidden /> : <Route size={17} aria-hidden />} {t(mode === 'tour' ? 'tourStop' : 'tour')}
+            {!inWalk && <button type="button" className={chip} title={t('roofOn')} aria-pressed={roof} onClick={() => setRoof(!roof)}><Home size={17} aria-hidden /> <span className={tight}>{t('roofOn')}</span></button>}
+            <button type="button" className={chip} title={t('sunOpen')} aria-pressed={sunOpen} aria-expanded={sunOpen} onClick={() => setSunOpen(!sunOpen)}><Sun size={17} aria-hidden /> <span className={tight}>{t('sunOpen')}</span></button>
+            <button type="button" className={chip} title={t('around')} aria-pressed={lane} onClick={() => setAround({ ...around, [inWalk ? 'walk' : 'orbit']: !lane })}><Trees size={17} aria-hidden /> <span className={tight}>{t('around')}</span></button>
+            <button type="button" className={chip} title={t(mode === 'tour' ? 'tourStop' : 'tour')} aria-pressed={mode === 'tour'} onClick={() => scene.current?.setMode(mode === 'tour' ? 'orbit' : 'tour')}>
+              {mode === 'tour' ? <Square size={15} aria-hidden /> : <Route size={17} aria-hidden />} <span className={tight}>{t(mode === 'tour' ? 'tourStop' : 'tour')}</span>
             </button>
             {inWalk && (
               <label className={chip}>

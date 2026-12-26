@@ -521,12 +521,13 @@ export class HouseScene {
       put(0, z0 + o.head - 0.025, 0, o.width, 0.05, t + 0.03, frame);
       const leaf = new THREE.Group();
       const lw = o.width - 0.1;
-      put(lw / 2, mid - 0.02, 0, lw, h - 0.05, 0.04, this.tex('wood'), leaf);
-      put(lw - 0.1, z0 + 1, 0.04, 0.12, 0.03, 0.05, this.paint('#c9b27a', { metalness: 0.5, roughness: 0.4 }), leaf);
-      leaf.position.x = -o.width / 2 + 0.05;
+      const s = o.hinge === 'end' ? -1 : 1;
+      put((s * lw) / 2, mid - 0.02, 0, lw, h - 0.05, 0.04, this.tex('wood'), leaf);
+      put(s * (lw - 0.1), z0 + 1, 0.04, 0.12, 0.03, 0.05, this.paint('#c9b27a', { metalness: 0.5, roughness: 0.4 }), leaf);
+      leaf.position.x = s * (-o.width / 2 + 0.05);
       // In a walk every door stands open, swinging into the room it belongs to.
       const into = w.b === o.room ? 1 : -1;
-      if (inside) leaf.rotation.y = -into * (w.dir === 'h' ? 1 : -1) * 1.45;
+      if (inside) leaf.rotation.y = -s * into * (w.dir === 'h' ? 1 : -1) * 1.5;
       g.add(leaf);
     } else {
       const f = this.paint(COLOR.frame);
@@ -534,7 +535,8 @@ export class HouseScene {
         ? this.mat('glassIn', () => new THREE.MeshStandardMaterial({ color: '#bfe0ec', transparent: true, opacity: 0.22, roughness: 0.1 }))
         : this.paint(COLOR.glass, { roughness: 0.25 });
       put(0, mid, 0, o.width, h, 0.02, glass).castShadow = false;
-      for (const x of [-o.width / 2 + 0.03, 0, o.width / 2 - 0.03]) if (x || o.width > 0.8) put(x, mid, 0, 0.06, h, t + 0.04, f);
+      const panes = Math.max(1, Math.round(o.width / 0.85));
+      for (let i = 0; i <= panes; i++) put(-o.width / 2 + 0.03 + ((o.width - 0.06) * i) / panes, mid, 0, 0.06, h, t + 0.04, f);
       for (const z of [z0 + o.sill + 0.03, z0 + o.head - 0.03]) put(0, z, 0, o.width, 0.06, t + 0.04, f);
       put(0, z0 + o.sill - 0.03, 0, o.width + 0.16, 0.06, t + 0.14, f);
     }

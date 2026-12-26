@@ -59,7 +59,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
 
 export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs: { id: K; name: string; mark?: boolean }[]; value: K; onChange: (k: K) => void; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="flex shrink-0 overflow-x-auto overflow-y-hidden border-b border-line bg-card"
+    <div role="tablist" aria-label={label} className="@container shrink-0 border-b border-line bg-card" data-tabs>
+    <div className={`flex overflow-y-hidden ${tabs.length < 4 ? '' : 'overflow-x-auto'}`}
       onKeyDown={(e) => {
         const i = tabs.findIndex((x) => x.id === value);
         const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
@@ -69,10 +70,11 @@ export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs:
       }}>
       {tabs.map((x) => (
         <button key={x.id} type="button" role="tab" id={`tab-${x.id}`} aria-selected={x.id === value} aria-controls={`panel-${x.id}`} tabIndex={x.id === value ? 0 : -1} onClick={() => onChange(x.id)}
-          className="relative min-h-12 shrink-0 grow whitespace-nowrap px-4 font-semibold text-soft hover:text-ink aria-selected:text-ink aria-selected:shadow-[inset_0_-3px_0_var(--color-blue)]">
+          className={`relative min-h-12 grow font-semibold ${tabs.length < 4 ? 'px-2 @max-[24rem]:px-1.5 @max-[24rem]:text-[0.9375rem] @max-[24rem]:leading-tight' : 'shrink-0 whitespace-nowrap px-4'} text-soft hover:text-ink aria-selected:text-ink aria-selected:shadow-[inset_0_-3px_0_var(--color-blue)]`}>
           {x.name}{x.mark && <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-clay align-middle" />}
         </button>
       ))}
+    </div>
     </div>
   );
 }

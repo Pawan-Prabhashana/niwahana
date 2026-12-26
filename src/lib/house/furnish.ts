@@ -58,6 +58,24 @@ const pad = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 
 /** The direction an item faces. */
 export const FACES: Record<Turn, [number, number]> = { 0: [0, 1], 1: [-1, 0], 2: [0, -1], 3: [1, 0] };
 
+type Point = [number, number];
+/** True when a straight line between two points passes through a rectangle. */
+export function cuts([a, c]: [Point, Point], r: Rect): boolean {
+  let [t0, t1] = [0, 1];
+  for (const k of [0, 1] as const) {
+    const [lo, hi] = k ? [r.y, r.y + r.d] : [r.x, r.x + r.w];
+    const d = c[k] - a[k];
+    if (Math.abs(d) < 1e-9) {
+      if (a[k] <= lo || a[k] >= hi) return false;
+      continue;
+    }
+    const [u, v] = [(lo - a[k]) / d, (hi - a[k]) / d];
+    t0 = Math.max(t0, Math.min(u, v));
+    t1 = Math.min(t1, Math.max(u, v));
+  }
+  return t1 - t0 > 0.001;
+}
+
 /** What a room leaves free for furniture. */
 export interface Limits {
   free: Rect;
@@ -67,10 +85,16 @@ export interface Limits {
   entries: [number, number][];
   /** Space in front of each window. Tall items stay out of it. */
   windows: { rect: Rect; side: Turn; sill: number }[];
+  /** Lines from the way in to each window. Nothing tall should cut one, or the room feels blocked and dark. */
+  views: [Point, Point][];
+  /** The first steps into the room from each door, where a tall item would leave only a narrow gap. */
+  arrivals: Rect[];
 }
 export function limitsOf(r: Room, b: Building): Limits {
   const wall = 0.12;
-  const out: Limits = { free: { x: r.x + wall, y: r.y + wall, w: r.w - 2 * wall, d: r.d - 2 * wall }, doors: [], entries: [], windows: [] };
+  const out: Limits = { free: { x: r.x + wall, y: r.y + wall, w: r.w - 2 * wall, d: r.d - 2 * wall }, doors: [], entries: [], windows: [], views: [], arrivals: [] };
+  const ways: Point[] = [];
+  const panes: Point[] = [];
   for (const w of b.walls) {
     if (w.floor !== r.floor || (w.a !== r.id && w.b !== r.id)) continue;
     // The room lies below or right of the wall when it is the wall's b side.
@@ -82,17 +106,22 @@ export function limitsOf(r: Room, b: Building): Limits {
         const reach = 0.95;
         out.doors.push(w.dir === 'h' ? { x: c - half - 0.05, y: w.line - reach, w: o.width + 0.1, d: 2 * reach } : { x: w.line - reach, y: c - half - 0.05, w: 2 * reach, d: o.width + 0.1 });
         out.entries.push(w.dir === 'h' ? [c, w.line + into * 0.45] : [w.line + into * 0.45, c]);
+        const steps = 1.55;
+        const from = into > 0 ? w.line : w.line - steps;
+        out.arrivals.push(w.dir === 'h' ? { x: c - half - 0.1, y: from, w: o.width + 0.2, d: steps } : { x: from, y: c - half - 0.1, w: steps, d: o.width + 0.2 });
+        if (o.room === r.id) ways.push(w.dir === 'h' ? [c, w.line + into * 0.1] : [w.line + into * 0.1, c]);
       } else {
-        const deep = 0.75;
+        const deep = 1;
         const from = into > 0 ? w.line : w.line - deep;
-        out.windows.push({ rect: w.dir === 'h' ? { x: c - half - 0.08, y: from, w: o.width + 0.16, d: deep } : { x: from, y: c - half - 0.08, w: deep, d: o.width + 0.16 }, side: w.dir === 'h' ? (into > 0 ? 0 : 2) : into > 0 ? 3 : 1, sill: o.sill });
+        out.windows.push({ rect: w.dir === 'h' ? { x: c - half - 0.2, y: from, w: o.width + 0.4, d: deep } : { x: from, y: c - half - 0.2, w: deep, d: o.width + 0.4 }, side: w.dir === 'h' ? (into > 0 ? 0 : 2) : into > 0 ? 3 : 1, sill: o.sill });
+        for (const t of [-0.4, 0, 0.4]) panes.push(w.dir === 'h' ? [c + t * o.width, w.line + into * 0.1] : [w.line + into * 0.1, c + t * o.width]);
       }
     }
   }
+  for (const a of ways) for (const c of panes) out.views.push([a, c]);
   return out;
 }
 
-type Point = [number, number];
 /** The floor of a room as small squares, marked free or taken by furniture for someone walking. */
 function floorGrid(q: Limits, items: Rect[], body = 0.22) {
   const step = 0.15;
@@ -175,6 +204,17 @@ export function furnish(r: Room, b: Building): Furniture[] {
   const { free } = q;
   const out: Spot[] = [];
   const inside = (c: Rect) => c.x >= free.x - 0.001 && c.y >= free.y - 0.001 && c.x + c.w <= free.x + free.w + 0.001 && c.y + c.d <= free.y + free.d + 0.001;
+  /**
+   * Items as tall as a person must also leave the view to the windows and the first steps into the room open.
+   * 0 is fine. A small room may have to accept a slim part of the view, which costs points. Infinity is never allowed.
+   */
+  const awkward = (item: Item, rect: Rect): number => {
+    if (!['wardrobe', 'fridge', 'shelf'].includes(item)) return 0;
+    const near = q.arrivals.some((c) => hit(rect, c));
+    const lost = q.views.filter((v) => cuts(v, rect)).length / (q.views.length || 1);
+    if (item === 'wardrobe' && near) return Infinity;
+    return lost > (item === 'fridge' ? 0.34 : 0.17) ? Infinity : lost * 12 + (near ? 4 : 0);
+  };
   const allowed = (item: Item, rect: Rect) => inside(rect) && !q.doors.some((c) => hit(rect, c)) && !(TALL.includes(item) && q.windows.some((c) => hit(rect, c.rect)));
   const rectOf = (x: number, y: number, w: number, d: number, turn: Turn): Rect => { const [bw, bd] = turn % 2 ? [d, w] : [w, d]; return { x: x - bw / 2, y: y - bd / 2, w: bw, d: bd }; };
   const make = (item: Item, x: number, y: number, w: number, d: number, turn: Turn, score: number): Spot => ({ f: { item, x, y, w, d, turn }, rect: rectOf(x, y, w, d, turn), score });
@@ -187,13 +227,16 @@ export function furnish(r: Room, b: Building): Furniture[] {
         const [bw, bd] = turn % 2 ? [d, w] : [w, d];
         const along = turn % 2 ? free.d - bd : free.w - bw;
         if (along < 0 || bw > free.w || bd > free.d) continue;
-        const n = Math.max(1, Math.ceil(along / 0.2));
+        const n = Math.max(1, Math.ceil(along / 0.1));
         for (let i = 0; i <= n; i++) {
           const t = (along * i) / n;
           const x = turn === 0 || turn === 2 ? free.x + t + bw / 2 : turn === 3 ? free.x + bw / 2 : free.x + free.w - bw / 2;
           const y = turn === 1 || turn === 3 ? free.y + t + bd / 2 : turn === 0 ? free.y + bd / 2 : free.y + free.d - bd / 2;
-          const s = make(item, x, y, w, d, turn, size * 1.5 + Math.min(i, n - i) * 0.04);
+          const s = make(item, x, y, w, d, turn, size * 1.5 + (Math.min(i, n - i) / n) * along * 0.2);
           if (!allowed(item, s.rect)) continue;
+          const poor = awkward(item, s.rect);
+          if (poor === Infinity) continue;
+          s.score += poor;
           const under = q.windows.some((c) => c.side === turn && hit(s.rect, c.rect));
           if (item === 'counter') {
             // The cupboard hangs over the middle of the counter and must not cover any window either.
@@ -266,7 +309,7 @@ export function furnish(r: Room, b: Building): Furniture[] {
             const againstWall = far > wall - 0.01;
             let coffee: Spot | null = make('coffee', sofa.f.x - fx * (d / 2 + 0.6), sofa.f.y - fy * (d / 2 + 0.6), 0.9, 0.5, turn, 0);
             if (eyes - d / 2 < 1.75 || !allowed('coffee', coffee.rect)) coffee = null;
-            sets.push({ tv, sofa, coffee, score: tv.score + size * 0.9 + Math.abs(off) * 3 + Math.max(0, eyes - 3.6) * 1.5 + Math.max(0, 2.2 - eyes) * 2 + (againstWall ? 0 : 1.4) + (coffee ? 0 : 0.6) });
+            sets.push({ tv, sofa, coffee, score: tv.score + size * 0.9 + Math.abs(off) * 3 + Math.max(0, eyes - 3.6) * 1.5 + Math.max(0, 2.2 - eyes) * 2 + (againstWall ? 0 : 2.2) + (q.arrivals.some((c) => hit(sofa.rect, c)) ? 2 : 0) + (coffee ? 0 : 0.6) });
           }
       });
     }

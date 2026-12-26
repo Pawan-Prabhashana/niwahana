@@ -76,4 +76,4 @@ This is why the site shows what was found on top of the picture and lets people 
 
 Quantities, such as the area of each wall, are measured from the 3D house. Rates come from the Central Province Building Schedule of Rates, 2026 mid-year revision. We add 16% to 26% for overheads and profit, as the schedule allows, and show a higher top value for small jobs. VAT is not included.
 
-For the sample house this gives Rs. 71.3 lakhs with standard finishes, against the 71 lakhs of test prices in our proposal. The two are not independent proof, and a quantity surveyor still needs to review them.
+For the sample house this gives Rs. 70.8 lakhs with standard finishes, against the 71 lakhs of test prices in our proposal. The two are not independent proof, and a quantity surveyor still needs to review them.

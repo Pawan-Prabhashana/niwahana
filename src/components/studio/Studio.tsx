@@ -147,7 +147,7 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
   );
 
   return (
-    <div className="flex grow flex-col">
+    <div data-workspace className="flex min-h-0 grow flex-col">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-card px-4 py-2">
         <h1 className="mr-auto min-w-0 truncate text-lg">{p.title || t(p.sample ? 'sampleName' : 'unnamed')}</h1>
         <button type="button" className={tool} onClick={() => { s.close(); onNew(); }}><FilePlus2 size={18} aria-hidden /> <span className="hidden sm:inline">{t('newPlan')}</span></button>
@@ -157,10 +157,10 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
         {save === 'bad' && <p role="alert" className="w-full text-clay">{t('saveFail')}</p>}
       </div>
       {wide ? (
-        <div className="grid h-[calc(100dvh-7.6rem)] min-h-[34rem] grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)_minmax(21rem,26rem)]">
-          <section aria-label={t('tabWhatIf')} className="flex min-h-0 flex-col border-r border-line bg-card"><Tabs label={t('tabHouse')} tabs={lefts} value={left} onChange={setLeft} /><div role="tabpanel" id={`panel-${left}`} aria-labelledby={`tab-${left}`} className="min-h-0 grow overflow-y-auto">{panel(left)}</div></section>
+        <div className="grid h-0 min-h-[26rem] grow grid-cols-[18rem_minmax(0,1fr)_20.5rem] min-[1360px]:grid-cols-[21rem_minmax(0,1fr)_24rem] min-[1700px]:grid-cols-[23rem_minmax(0,1fr)_26rem]">
+          <section aria-label={t('tabWhatIf')} className="flex min-h-0 flex-col border-r border-line bg-card"><Tabs label={t('tabHouse')} tabs={lefts} value={left} onChange={setLeft} /><div role="tabpanel" id={`panel-${left}`} aria-labelledby={`tab-${left}`} className="relative min-h-0 grow overflow-y-auto">{panel(left)}</div></section>
           {viewer}
-          <section aria-label={t('tabStages')} className="flex min-h-0 flex-col border-l border-line bg-card"><Tabs label={t('tabStages')} tabs={rights} value={right} onChange={setRight} /><div role="tabpanel" id={`panel-${right}`} aria-labelledby={`tab-${right}`} className="min-h-0 grow overflow-y-auto">{panel(right)}</div></section>
+          <section aria-label={t('tabStages')} className="flex min-h-0 flex-col border-l border-line bg-card"><Tabs label={t('tabStages')} tabs={rights} value={right} onChange={setRight} /><div role="tabpanel" id={`panel-${right}`} aria-labelledby={`tab-${right}`} className="relative min-h-0 grow overflow-y-auto">{panel(right)}</div></section>
         </div>
       ) : (
         <>

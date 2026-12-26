@@ -159,9 +159,11 @@ function WallMark({ w, here, p }: { w: Wall; here: (id: string) => boolean; p: P
     if (o.kind === 'window') out.push(line(s, e, `g${s}`, { stroke: '#ffffff', strokeWidth: width }), line(s, e, `h${s}`, { stroke: '#1f5fae', strokeWidth: 0.05 }));
     else {
       const into = w.b === o.room ? 1 : -1;
+      const end = o.hinge === 'end';
+      const [from, to] = end ? [e, s] : [s, e];
       out.push(
-        w.dir === 'h' ? <path key={`d${s}`} d={`M${s} ${w.line}v${into * o.width}A${o.width} ${o.width} 0 0 ${into > 0 ? 0 : 1} ${e} ${w.line}`} fill="none" stroke="#74452a" strokeWidth={0.05} />
-          : <path key={`d${s}`} d={`M${w.line} ${s}h${into * o.width}A${o.width} ${o.width} 0 0 ${into > 0 ? 1 : 0} ${w.line} ${e}`} fill="none" stroke="#74452a" strokeWidth={0.05} />,
+        w.dir === 'h' ? <path key={`d${s}`} d={`M${from} ${w.line}v${into * o.width}A${o.width} ${o.width} 0 0 ${into > 0 !== end ? 0 : 1} ${to} ${w.line}`} fill="none" stroke="#74452a" strokeWidth={0.05} />
+          : <path key={`d${s}`} d={`M${w.line} ${from}h${into * o.width}A${o.width} ${o.width} 0 0 ${into > 0 !== end ? 1 : 0} ${w.line} ${to}`} fill="none" stroke="#74452a" strokeWidth={0.05} />,
       );
     }
     pos = e;

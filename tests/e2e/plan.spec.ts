@@ -82,6 +82,23 @@ test('people can walk inside and take the tour', async ({ page }) => {
   await expect(page.getByText('You are in: Living room')).toBeVisible({ timeout: 30_000 });
 });
 
+for (const [width, height] of [[1190, 640], [1440, 900], [1920, 1080]])
+  for (const lang of ['en', 'si', 'ta'])
+    test(`the workspace fits the window without empty space below, ${width} x ${height}, ${lang}`, async ({ page, context, baseURL }) => {
+      await page.setViewportSize({ width, height });
+      await context.addCookies([{ name: 'lang', value: lang, url: baseURL! }]);
+      await page.goto('/plan?start=sample');
+      await expect(page.getByText('84.9').first()).toBeVisible({ timeout: 20_000 });
+      for (const tab of await page.getByRole('tab').all()) {
+        const [box, bar] = [await tab.boundingBox(), await tab.locator('xpath=../..').boundingBox()];
+        expect(box!.x + box!.width).toBeLessThanOrEqual(bar!.x + bar!.width + 1);
+      }
+      for (let i = 0; i < 3; i++) {
+        await page.getByRole('tab').nth(3 + i).click();
+        expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height + 1);
+      }
+    });
+
 test('full screen keeps every control, and the neighbourhood can be switched off', async ({ page }) => {
   await sample(page);
   const house = page.getByRole('region', { name: 'House' });

@@ -23,6 +23,8 @@ export interface Opening {
   room: string;
   /** The front door, a door between rooms, or a door straight outside. */
   role?: 'front' | 'inside' | 'outside';
+  /** For doors: the end of the opening with the hinges, so an open door rests near the closest corner. */
+  hinge?: 'start' | 'end';
 }
 
 export interface Wall {
@@ -334,11 +336,29 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
     const outer = walls.filter((w) => w.floor === r.floor && (w.a === r.id || w.b === r.id) && solidSides(w).length === 1).sort((a, b) => wallLength(b) - wallLength(a));
     const height = small ? 0.6 : 1.3;
     const sill = small ? 1.6 : 0.8;
-    for (let pass = 0; pass < 2 && need > 0.05; pass++)
+    // The front of the house gets matching windows on both sides of the front door.
+    const face = outer.find((w) => w.openings.some((o) => o.role === 'front'));
+    if (face?.openings.length === 1 && face.openings[0].room === r.id) {
+      const door = face.openings[0];
+      const side = Math.min(door.at, wallLength(face) - door.at) - door.width / 2;
+      const width = [1.5, 1.2, 0.9].find((q) => side >= q + 0.5);
+      if (width) for (const s of [-1, 1]) {
+        face.openings.push({ kind: 'window', at: door.at + (s * (side + door.width)) / 2, width, sill, head: sill + height, room: r.id });
+        need -= width * height;
+      }
+    }
+    // One good window is better than a second tiny one, which would also take a wall that furniture needs.
+    const enough = small ? 0.05 : windowNeed(r) * 0.1;
+    for (let pass = 0; pass < 2 && need > enough; pass++)
       for (const w of outer) {
-        if (need <= 0.05) break;
-        const max = small ? 0.6 : 1.8;
-        for (const width of [max, 1.5, 1.2, 0.9, 0.6].filter((q) => q <= max)) {
+        if (need <= enough) break;
+        const widths = small ? [0.6] : [2.4, 2.1, 1.8, 1.5, 1.2, 0.9];
+        const fits = widths.filter((q) => freeGap(w, q, 0.25, hiddenBy(stairs, w)) !== null);
+        // The smallest window that gives enough light, or the largest that fits. The front keeps windows of a modest size.
+        const max = w.dir === 'h' && w.a === r.id && r.kind === 'living' ? 1.8 : 2.4;
+        const good = fits.filter((q) => q <= max);
+        const best = [...good].reverse().find((q) => q * height >= need - enough) ?? good[0];
+        for (const width of best ? [best] : []) {
           const at = freeGap(w, width, 0.25, hiddenBy(stairs, w));
           if (at === null) continue;
           w.openings.push({ kind: 'window', at, width, sill, head: sill + height, room: r.id });
@@ -347,6 +367,13 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
         }
       }
   }
+  for (const w of walls)
+    for (const o of w.openings) {
+      const r = byId.get(o.room);
+      if (o.kind !== 'door' || !r) continue;
+      const [lo, hi] = w.dir === 'h' ? [r.x, r.x + r.w] : [r.y, r.y + r.d];
+      o.hinge = w.from + o.at - lo <= hi - w.from - o.at ? 'start' : 'end';
+    }
   const g = boundsOf(ground);
   const u = boundsOf(upper);
   return {

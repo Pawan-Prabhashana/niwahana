@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canPass, FACES, type Furniture, furnish, limitsOf, TALL, tourPath } from '@/lib/house/furnish';
+import { canPass, cuts, FACES, type Furniture, furnish, limitsOf, TALL, tourPath } from '@/lib/house/furnish';
 import { build, overlap, type Rect } from '@/lib/house/geometry';
 import { suggestLayouts } from '@/lib/house/layout';
 import { sampleProject } from '@/lib/house/sample';
@@ -18,6 +18,28 @@ describe(`furniture in ${houses.length} different houses`, () => {
   it('has enough houses to mean something', () => expect(houses.length).toBeGreaterThan(50));
   it('never puts anything tall in front of a window', () => {
     for (const { items, q } of all) for (const f of items) if (TALL.includes(f.item)) for (const w of q.windows) expect(overlap(rect(f), w.rect), f.item).toBeLessThan(0.02);
+  });
+  it('keeps wardrobes out of the view from the door to every window, and away from the door', () => {
+    for (const { items, q } of all) for (const f of items) {
+      if (f.item !== 'wardrobe') continue;
+      const lost = q.views.filter((v) => cuts(v, rect(f))).length / (q.views.length || 1);
+      expect(lost).toBeLessThanOrEqual(0.17);
+      for (const a of q.arrivals) expect(overlap(rect(f), a)).toBeLessThan(0.02);
+    }
+    const p = sampleProject();
+    const b = build(p);
+    for (const r of p.rooms.filter((x) => x.kind === 'bedroom')) {
+      const w = furnish(r, b).find((f) => f.item === 'wardrobe')!;
+      expect(limitsOf(r, b).views.some((v) => cuts(v, rect(w))), r.id).toBe(false);
+    }
+  });
+  it('gives the front of the house matching windows', () => {
+    const b = build(sampleProject());
+    const front = b.walls.find((w) => w.openings.some((o) => o.role === 'front'))!;
+    const [door, ...windows] = [...front.openings].sort((x) => (x.kind === 'door' ? -1 : 1));
+    expect(windows).toHaveLength(2);
+    expect(windows[0].width).toBe(windows[1].width);
+    expect(Math.abs(windows[0].at - door.at)).toBeCloseTo(Math.abs(windows[1].at - door.at), 5);
   });
   it('hangs no kitchen cupboard over a window', () => {
     for (const { items, q } of all) for (const f of items) {
