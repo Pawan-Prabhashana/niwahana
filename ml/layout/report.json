@@ -1,0 +1,1 @@
+{"test": {"logistic": {"auc": 0.897, "all_mixed": 0.9804, "two_swapped": 0.8884}, "network": {"auc": 0.9622, "all_mixed": 0.9957, "two_swapped": 0.9396}}, "homes": 16988, "testHomes": 1631}
