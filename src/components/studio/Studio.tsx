@@ -8,7 +8,7 @@ import type { Key } from '@/lib/i18n/en';
 import { loadSaved, openSample, useStore, type View } from '@/lib/store';
 import { HouseView, stagesFromDates } from '../HouseView';
 import { Plan2D } from '../Plan2D';
-import { Tabs } from '../ui';
+import { FullButton, Tabs, useFull } from '../ui';
 import { Ideas } from './Ideas';
 import { FamilyPanel, RoomsPanel, WhatIfPanel } from './LeftPanels';
 import { NeedsForm } from './NeedsForm';
@@ -76,6 +76,7 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
   const [share, setShare] = useState(false);
   const [save, setSave] = useState<'idle' | 'busy' | 'ok' | 'bad'>('idle');
   const [wide, setWide] = useState(true);
+  const { ref: screen, full, toggle: toggleFull } = useFull<HTMLElement>();
   useEffect(() => {
     const m = matchMedia('(min-width: 1100px)');
     const f = () => setWide(m.matches);
@@ -115,12 +116,13 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
   const tool = 'btn !min-h-10 !px-3 text-ink hover:bg-sky';
 
   const viewer = (
-    <section aria-label={t('tabHouse')} className="flex min-h-0 min-w-0 flex-col bg-page">
+    <section ref={screen} aria-label={t('tabHouse')} className={`flex min-h-0 min-w-0 flex-col bg-page ${full ? 'fixed inset-0 z-50' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card px-3 py-2">
         <div role="group" aria-label={t('tabHouse')} className="flex">
           {([['3d', 'view3d'], ['2d', 'view2d'], ['walk', 'viewWalk']] as [View, Key][]).map(([v, k]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => s.setView(v)} className="min-h-10 border border-blue px-3.5 font-semibold text-blue not-first:border-l-0 hover:bg-sky aria-pressed:bg-blue aria-pressed:text-white">{t(k)}</button>)}
         </div>
         <div className="flex">
+          <FullButton full={full} onClick={toggleFull} className={tool} />
           <button type="button" className={tool} disabled={!s.past.length} onClick={s.undo} aria-label={t('undo')} title={t('undo')}><Undo2 size={19} aria-hidden /></button>
           <button type="button" className={tool} disabled={!s.future.length} onClick={s.redo} aria-label={t('redo')} title={t('redo')}><Redo2 size={19} aria-hidden /></button>
         </div>

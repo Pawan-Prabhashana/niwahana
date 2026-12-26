@@ -82,6 +82,26 @@ test('people can walk inside and take the tour', async ({ page }) => {
   await expect(page.getByText('You are in: Living room')).toBeVisible({ timeout: 30_000 });
 });
 
+test('full screen keeps every control, and the neighbourhood can be switched off', async ({ page }) => {
+  await sample(page);
+  const house = page.getByRole('region', { name: 'House' });
+  await house.getByRole('button', { name: 'Full screen' }).click();
+  await expect(house.getByRole('button', { name: 'Leave full screen' })).toBeVisible();
+  const size = page.viewportSize()!;
+  await expect.poll(async () => (await house.boundingBox())!.width).toBeGreaterThan(size.width - 2);
+  await expect(house.getByRole('button', { name: 'Neighbourhood' })).toHaveAttribute('aria-pressed', 'false');
+  await house.getByRole('button', { name: 'Walk inside' }).click();
+  await expect(house.getByRole('button', { name: 'Neighbourhood' })).toHaveAttribute('aria-pressed', 'true');
+  await house.getByRole('button', { name: 'Neighbourhood' }).click();
+  await expect(house.getByRole('button', { name: 'Neighbourhood' })).toHaveAttribute('aria-pressed', 'false');
+  await house.getByRole('slider', { name: 'Stage of the house' }).fill('2');
+  await house.getByRole('button', { name: '2D plan' }).click();
+  await expect(house.getByRole('button', { name: 'Ground floor' })).toBeVisible();
+  await house.getByRole('button', { name: 'Leave full screen' }).click();
+  await expect(page.getByRole('tab', { name: 'Costs' })).toBeVisible();
+  await expect.poll(async () => (await house.boundingBox())!.width).toBeLessThan(size.width * 0.7);
+});
+
 test('costs, checks and the printed plan show real content', async ({ page }) => {
   await sample(page);
   await page.getByRole('tab', { name: 'Checks' }).click();

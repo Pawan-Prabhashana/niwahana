@@ -9,7 +9,7 @@ import type { Comment } from '@/server/plans';
 import { HouseView, stagesFromDates } from './HouseView';
 import { Plan2D } from './Plan2D';
 import { ChecksPanel, CostsPanel, StagesPanel } from './studio/RightPanels';
-import { Tabs } from './ui';
+import { FullButton, Tabs, useFull } from './ui';
 
 /** What the server sends to a visitor. The plan itself is already worked out, without the family's money. */
 export interface SharedData {
@@ -47,6 +47,7 @@ export function Shared({ data }: { data: SharedData }) {
   const [list, setList] = useState(data.comments);
   const [form, setForm] = useState({ name: '', role: 'family', body: '' });
   const [state, setState] = useState<'idle' | 'busy' | 'bad'>('idle');
+  const { ref: screen, full, toggle: toggleFull } = useFull<HTMLDivElement>();
   useEffect(() => { setStage((s) => Math.min(s, count - 1)); }, [count]);
   const send = async () => {
     setState('busy');
@@ -66,9 +67,11 @@ export function Shared({ data }: { data: SharedData }) {
       <div className="px-5 py-6"><h1 className="text-3xl">{p.title || t('sharedBy')}</h1><p className="mt-1 text-soft">{t('sharedNote')}</p></div>
       <div className="grid lg:grid-cols-[minmax(0,1fr)_27rem]">
         <div>
-          <div className="flex border-y border-line bg-card p-2">{([['3d', 'view3d'], ['2d', 'view2d'], ['walk', 'viewWalk']] as const).map(([k, n]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className="min-h-10 border border-blue px-4 font-semibold text-blue not-first:border-l-0 aria-pressed:bg-blue aria-pressed:text-white">{t(n)}</button>)}</div>
-          <div className="h-[62vh]">{view === '2d' ? <div className="h-full p-3"><Plan2D project={p} building={house.building} stage={stage} stageOf={stageOf} label={t('view2d')} /></div> : <HouseView project={p} building={house.building} stage={stage} stageOf={stageOf} early={plan.best?.early ?? []} walking={view === 'walk'} onWalk={(on) => setView(on ? 'walk' : '3d')} label={t('stageN', { n: stage + 1 })} />}</div>
+          <div ref={screen} className={full ? 'fixed inset-0 z-50 flex flex-col bg-page' : ''}>
+          <div className="flex border-y border-line bg-card p-2">{([['3d', 'view3d'], ['2d', 'view2d'], ['walk', 'viewWalk']] as const).map(([k, n]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className="min-h-10 border border-blue px-4 font-semibold text-blue not-first:border-l-0 aria-pressed:bg-blue aria-pressed:text-white">{t(n)}</button>)}<FullButton full={full} onClick={toggleFull} className="btn ml-auto !min-h-10 !px-3 text-ink hover:bg-sky" /></div>
+          <div className={full ? 'min-h-0 grow' : 'h-[62vh]'}>{view === '2d' ? <div className="h-full p-3"><Plan2D project={p} building={house.building} stage={stage} stageOf={stageOf} label={t('view2d')} /></div> : <HouseView project={p} building={house.building} stage={stage} stageOf={stageOf} early={plan.best?.early ?? []} walking={view === 'walk'} onWalk={(on) => setView(on ? 'walk' : '3d')} label={t('stageN', { n: stage + 1 })} />}</div>
           <div className="flex gap-2 border-y border-line bg-card p-3">{Array.from({ length: count }, (_, i) => <button key={i} type="button" aria-pressed={stage === i} onClick={() => setStage(i)} className="btn btn-line !min-h-10 aria-pressed:!bg-blue aria-pressed:!text-white">{t('stageN', { n: i + 1 })}</button>)}</div>
+          </div>
           <section className="max-w-3xl px-5 py-10">
             <h2 className="text-2xl">{t('comments')}</h2>
             <div className="mt-4"><CommentList list={list} /></div>

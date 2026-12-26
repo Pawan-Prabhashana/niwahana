@@ -146,7 +146,7 @@ export function costSheet(p: Project, b: Building = build(p)): CostSheet {
     add('formSlab', a);
     add('formBeam', beams * 0.8 + STEPS * 0.5);
     add('floorCement', b.terrace.reduce((s, r) => s + area(r), 0) + STEPS * 0.3);
-    add('railing', b.terrace.reduce((s, r) => s + r.w + r.d, 0) + 4);
+    add('railing', b.terrace.reduce((s, r) => s + r.w + r.d, 0) + 7, 'Terrace, stairs and landing');
     parts[SLAB_ID] = L;
   }
   const cost = Object.fromEntries(Object.entries(parts).map(([id, L]) => [id, toCost(L)]));

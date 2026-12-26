@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, Footprints, Home, Route, Square, Sun } from 'lucide-react';
+import { Camera, Download, Footprints, Home, Route, Square, Sun, Trees } from 'lucide-react';
 import type { HouseScene, SceneState, ViewMode } from '@/lib/three/scene';
 import type { Building } from '@/lib/house/geometry';
 import { SLAB_ID, type Project } from '@/lib/house/types';
@@ -42,6 +42,10 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
   const [mode, setMode] = useState<ViewMode>('orbit');
   const [room, setRoom] = useState<string | null>(null);
   const [touch, setTouch] = useState(false);
+  /** The stage colours matter most from above, so the neighbourhood starts hidden there and shown in a walk. */
+  const [around, setAround] = useState({ orbit: false, walk: true });
+  /** The help text shows first, then a note about the neighbourhood, then nothing. */
+  const [hint, setHint] = useState(0);
   const walkRef = useRef(onWalk);
   walkRef.current = onWalk;
 
@@ -70,10 +74,19 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const inWalk = mode !== 'orbit';
+  const lane = !plain && around[inWalk ? 'walk' : 'orbit'];
   useEffect(() => {
-    const s: SceneState = { project, building, stage, stageOf, early, highlight: true, future: true, roof, hour, month };
+    const s: SceneState = { project, building, stage, stageOf, early, highlight: true, future: true, roof, hour, month, around: lane };
     if (ready) scene.current?.update(s);
-  }, [ready, project, building, stage, stageOf, early, roof, hour, month]);
+  }, [ready, project, building, stage, stageOf, early, roof, hour, month, lane]);
+
+  useEffect(() => {
+    setHint(inWalk ? 0 : lane ? 1 : 2);
+    if (!inWalk && !lane) return;
+    const later = inWalk ? [setTimeout(() => setHint(lane ? 1 : 2), 8000), setTimeout(() => setHint(2), 14000)] : [setTimeout(() => setHint(2), 7000)];
+    return () => later.forEach(clearTimeout);
+  }, [inWalk, lane]);
 
   useEffect(() => {
     if (!ready || !scene.current) return;
@@ -91,7 +104,6 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
   };
 
   if (bad) return <div className="grid h-full place-items-center p-8 text-center text-soft">{t('no3d')}</div>;
-  const inWalk = mode !== 'orbit';
   const here = project.rooms.filter((r) => r.built || (stageOf[r.id] ?? 99) <= stage);
   const chip = 'inline-flex min-h-10 items-center gap-1.5 bg-white/95 px-3 text-[0.9375rem] font-semibold text-ink shadow-sm hover:bg-sky aria-pressed:bg-navy aria-pressed:text-white';
 
@@ -104,6 +116,7 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
           <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2">
             {!inWalk && <button type="button" className={chip} aria-pressed={roof} onClick={() => setRoof(!roof)}><Home size={17} aria-hidden /> {t('roofOn')}</button>}
             <button type="button" className={chip} aria-pressed={sunOpen} aria-expanded={sunOpen} onClick={() => setSunOpen(!sunOpen)}><Sun size={17} aria-hidden /> {t('sunOpen')}</button>
+            <button type="button" className={chip} aria-pressed={lane} onClick={() => setAround({ ...around, [inWalk ? 'walk' : 'orbit']: !lane })}><Trees size={17} aria-hidden /> <span className="max-sm:sr-only">{t('around')}</span></button>
             <button type="button" className={chip} aria-pressed={mode === 'tour'} onClick={() => scene.current?.setMode(mode === 'tour' ? 'orbit' : 'tour')}>
               {mode === 'tour' ? <Square size={15} aria-hidden /> : <Route size={17} aria-hidden />} {t(mode === 'tour' ? 'tourStop' : 'tour')}
             </button>
@@ -130,18 +143,14 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
               </label>
             </div>
           )}
+          {hint < 2 && <p className="pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[70%] bg-white/90 px-3 py-1.5 text-center text-[0.9375rem]">{t(hint ? 'aroundNote' : touch ? 'walkHelpTouch' : 'walkHelp')}</p>}
           {!inWalk && (
             <div className="absolute bottom-3 right-3 flex gap-2">
               <button type="button" className={chip} title={t('picture')} aria-label={t('picture')} onClick={() => scene.current && save(scene.current.picture(), 'niwahana.png')}><Camera size={18} aria-hidden /></button>
               <button type="button" className={chip} title={t('model3d')} aria-label={t('model3d')} onClick={async () => scene.current && save(await scene.current.exportModel(), 'niwahana.glb')}><Download size={18} aria-hidden /> <span className="hidden sm:inline">3D</span></button>
             </div>
           )}
-          {inWalk && (
-            <>
-              <p className="pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[70%] bg-white/90 px-3 py-1.5 text-center text-[0.9375rem]">{t(touch ? 'walkHelpTouch' : 'walkHelp')}</p>
-              {touch && <Stick label={t('walkPad')} onMove={(x, y) => scene.current?.setStick(x, y)} />}
-            </>
-          )}
+          {inWalk && touch && <Stick label={t('walkPad')} onMove={(x, y) => scene.current?.setStick(x, y)} />}
         </>
       )}
     </div>

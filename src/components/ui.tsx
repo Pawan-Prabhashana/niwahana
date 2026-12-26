@@ -1,6 +1,6 @@
 'use client';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Maximize, Minimize, X } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 
 /** A number box that lets people clear it and type, and only reports good values. */
@@ -75,4 +75,46 @@ export function Tabs<K extends string>({ tabs, value, onChange, label }: { tabs:
       ))}
     </div>
   );
+}
+
+/** Makes one part of the page fill the screen. iPhones do not allow real full screen for this, so there it fills the page instead. */
+export function useFull<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const change = () => { if (!document.fullscreenElement) setFull(false); };
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const old = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.fullscreenElement) return;
+      e.stopImmediatePropagation();
+      setFull(false);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => {
+      document.body.style.overflow = old;
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [full]);
+  const toggle = () => {
+    if (full) {
+      setFull(false);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    } else {
+      setFull(true);
+      void ref.current?.requestFullscreen?.().catch(() => {});
+    }
+  };
+  return { ref, full, toggle };
+}
+
+export function FullButton({ full, onClick, className }: { full: boolean; onClick: () => void; className: string }) {
+  const { t } = useT();
+  const name = t(full ? 'fullOff' : 'fullOn');
+  return <button type="button" className={className} aria-pressed={full} onClick={onClick} title={name}>{full ? <Minimize size={18} aria-hidden /> : <Maximize size={18} aria-hidden />} <span className="max-md:sr-only">{name}</span></button>;
 }

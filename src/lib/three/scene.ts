@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { area, boundsOf, type Building, existsAt, FLOOR_1, isOpen, type Opening, type Rect, type Wall, WALL, ridgeOf, roofHeight, underSlab } from '../house/geometry';
 import { type Furniture, furnish, tourPath, type TourPoint } from '../house/furnish';
 import { type Project, type Room, SLAB_ID } from '../house/types';
 import { sunAt, sunVector } from '../house/sun';
+import { neighbours, skyDome } from './neighbours';
 import { textures } from './textures';
 
 export interface SceneState {
@@ -20,6 +22,8 @@ export interface SceneState {
   roof: boolean;
   hour: number;
   month: number;
+  /** Show the lane, neighbours and sky around the land. */
+  around?: boolean;
 }
 
 export type ViewMode = 'orbit' | 'walk' | 'tour';
@@ -41,6 +45,9 @@ export class HouseScene {
   private orbit: OrbitControls;
   private house = new THREE.Group();
   private land = new THREE.Group();
+  private lane: THREE.Group | null = null;
+  private laneKey = '';
+  private dome: THREE.Group | null = null;
   private sun = new THREE.DirectionalLight('#fff3dc', 2.6);
   private sky = new THREE.HemisphereLight('#eaf3f7', '#b9b08e', 1.5);
   private state: SceneState | null = null;
@@ -64,7 +71,6 @@ export class HouseScene {
 
   constructor(private host: HTMLElement, private clear3d = false) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: clear3d, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -126,6 +132,7 @@ export class HouseScene {
     this.orbit.dispose();
     this.clear(this.house);
     this.clear(this.land);
+    for (const g of [this.lane, this.dome]) if (g) this.drop(g);
     this.mats.forEach((m) => m.dispose());
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -134,6 +141,8 @@ export class HouseScene {
   private resize() {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    // Full screen on a sharp display has very many pixels, so the detail is capped to keep walking smooth.
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1, Math.max(1, Math.sqrt(5e6 / (w * h)))));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -238,6 +247,13 @@ export class HouseScene {
     g.clear();
   }
 
+  /** Removes a group together with its own materials. */
+  private drop(g: THREE.Group) {
+    g.children.forEach((o) => ((o as THREE.Mesh).material as THREE.Material).dispose());
+    this.clear(g);
+    this.scene.remove(g);
+  }
+
   private mat(key: string, make: () => THREE.Material): THREE.Material {
     let m = this.mats.get(key);
     if (!m) this.mats.set(key, (m = make()));
@@ -302,8 +318,27 @@ export class HouseScene {
     if (this.state!.roof || this.mode !== 'orbit') this.drawRoofs(rooms, slabHere);
     for (const r of rooms) if (!isOpen(r.kind) || r.kind === 'veranda') for (const f of furnish(r, b)) this.drawItem(f, r);
     if (this.state!.future && this.mode === 'orbit') this.drawFuture(slabHere);
+    this.drawAround();
     this.light();
     this.dirty = true;
+  }
+
+  private drawAround() {
+    const on = !!this.state!.around;
+    if (on) {
+      const { plot } = this.state!.project;
+      const gate = this.path()[0]?.x ?? plot.w / 2;
+      const key = [plot.w, plot.d, gate].join();
+      if (key !== this.laneKey) {
+        if (this.lane) this.drop(this.lane);
+        this.lane = neighbours(plot, this.X(gate), GROUND);
+        this.laneKey = key;
+        this.scene.add(this.lane);
+      }
+      if (!this.dome) this.scene.add((this.dome = skyDome()));
+    }
+    if (this.lane) this.lane.visible = on;
+    if (this.dome) this.dome.visible = on;
   }
 
   private light() {
@@ -321,7 +356,14 @@ export class HouseScene {
     this.sun.shadow.camera.updateProjectionMatrix();
     const night = new THREE.Color('#5c7089');
     const back = this.mode === 'orbit' ? '#eef1ed' : '#cfe4ee';
-    this.scene.background = this.clear3d ? null : night.lerp(new THREE.Color(back), 0.25 + 0.75 * day);
+    const tone = night.lerp(new THREE.Color(s.around ? '#dcebef' : back), 0.25 + 0.75 * day);
+    this.scene.background = this.clear3d ? null : tone;
+    // Distance fades into the sky, so the lane has no visible end.
+    this.scene.fog = s.around ? new THREE.Fog(tone, this.mode === 'orbit' ? 70 : 38, this.mode === 'orbit' ? 230 : 185) : null;
+    if (this.dome) {
+      const tint = new THREE.Color('#8b93b8').lerp(new THREE.Color(sun.height < 14 && sun.height > 0 ? '#ffe2c8' : '#ffffff'), 0.2 + 0.8 * day);
+      this.dome.children.forEach((o) => ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).color.copy(tint));
+    }
   }
 
   private drawLand() {
@@ -417,13 +459,16 @@ export class HouseScene {
     const z0 = w.floor ? FLOOR_1 : 0;
     // A wall under the finished slab stops at the slab. Any other wall runs up to the roof.
     const capped = !w.floor && slabHere && near.every((r) => underSlab(p, r.id));
-    const top = (y: number) => (capped ? WALL.height : roofHeight(b, w.floor, y));
+    // Between a room under the slab and one under a sheet roof, it must reach whichever is higher.
+    const meets = !w.floor && slabHere && !capped && near.some((r) => underSlab(p, r.id));
+    const top = (y: number) => (capped ? WALL.height : Math.max(meets ? WALL.height : 0, roofHeight(b, w.floor, y)));
+    const bends = [ridgeOf(b, w.floor), ...(meets ? [b.ridge.ground - b.ridge.half + 1, b.ridge.ground + b.ridge.half - 1] : [])];
     const fresh = near.some((r) => this.isNew(r.id)) && near.every((r) => this.isNew(r.id) || !outside);
     const mat = fresh && near.every((r) => this.isNew(r.id)) ? this.paint(COLOR.new) : this.tex('plaster', outside ? '#ffffff' : '#fffdf8');
     const piece = (s: number, e: number, lo: number, hi?: number) => {
       if (e - s < 0.01) return;
       const [x0, x1, y0, y1] = w.dir === 'h' ? [s, e, w.line - t / 2, w.line + t / 2] : [w.line - t / 2, w.line + t / 2, s, e];
-      const cuts = w.dir === 'v' && hi === undefined && !capped ? [y0, ...[ridgeOf(b, w.floor)].filter((q) => q > y0 + 0.01 && q < y1 - 0.01), y1] : [y0, y1];
+      const cuts = w.dir === 'v' && hi === undefined && !capped ? [y0, ...bends.filter((q) => q > y0 + 0.01 && q < y1 - 0.01).sort((a, c) => a - c), y1] : [y0, y1];
       for (let i = 0; i + 1 < cuts.length; i++)
         this.prism(x0, x1, cuts[i], cuts[i + 1], () => z0 + (lo || -0.05), (_, y) => (hi !== undefined ? z0 + hi : w.dir === 'h' ? top(w.line) : top(y)), mat);
       if (lo < 1 && (hi === undefined || hi > 0.5)) this.solids.push({ x: x0, y: y0, w: x1 - x0, d: y1 - y0, z0, z1: z0 + 2.4 });
@@ -521,32 +566,73 @@ export class HouseScene {
       this.box(r.x - e.l, r.y - e.u, WALL.height, r.w + e.l + e.r, r.d + e.u + e.d, WALL.slab, m);
     }
     const s = b.stairs;
-    const rail = this.paint(COLOR.rail);
-    if (s) {
-      const run = s.d - 1;
-      const rise = (FLOOR_1 - GROUND) / s.steps;
-      const step = run / (s.steps - 1);
-      const sm = fresh ? this.paint(COLOR.new) : this.paint(COLOR.slab);
-      for (let i = 0; i < s.steps - 1; i++) {
-        const y = s.up === 'rear' ? s.y + s.d - (i + 1) * step : s.y + i * step;
-        this.box(s.x, y, GROUND, s.w, step + 0.005, rise * (i + 1), sm);
+    const metal: THREE.BufferGeometry[] = [];
+    /** One straight metal bar between two points, in plan metres and height. */
+    const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t = 0.045) => {
+      const [from, to] = [new THREE.Vector3(this.X(x0), z0, this.Z(y0)), new THREE.Vector3(this.X(x1), z1, this.Z(y1))];
+      const len = from.distanceTo(to);
+      if (len < 0.01) return;
+      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+      metal.push(new THREE.BoxGeometry(t, len, t).applyMatrix4(new THREE.Matrix4().compose(from.add(to).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1))));
+    };
+    /** A safety rail with upright bars close enough that a child cannot slip through. Heights are for the floor at each end. */
+    const fence = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 0.05) return;
+      const at = (t: number) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t] as const;
+      bar(x0, y0, z0 + 0.98, x1, y1, z1 + 0.98, 0.06);
+      bar(x0, y0, z0 + 0.1, x1, y1, z1 + 0.1, 0.035);
+      const posts = Math.max(1, Math.ceil(len / 1.3));
+      const n = posts * Math.max(1, Math.ceil(len / posts / 0.12));
+      for (let i = 0; i <= n; i++) {
+        const [x, y, z] = at(i / n);
+        const post = i % (n / posts) === 0;
+        bar(x, y, post ? z : z + 0.1, x, y, z + 0.98, post ? 0.05 : 0.018);
       }
-      this.box(s.landing.x, s.landing.y, GROUND, s.landing.w, s.landing.d, FLOOR_1 - GROUND, sm);
+    };
+    if (s) {
+      const step = (s.d - 1) / (s.steps - 1);
+      const rise = (FLOOR_1 - GROUND) / s.steps;
+      const sm = fresh ? this.paint(COLOR.new) : this.tex('cement', '#eef0ea');
+      const low = s.up === 'rear' ? s.y + s.d : s.y;
+      const dir = s.up === 'rear' ? -1 : 1;
+      const line = (y: number) => GROUND + (Math.abs(y - low) / step) * rise;
+      const [y0, y1] = s.up === 'rear' ? [s.landing.y + s.landing.d, low] : [low, s.landing.y];
+      // A sloping slab carries the steps, open underneath.
+      this.prism(s.x, s.x + s.w, y0, y1, (_, y) => Math.max(GROUND - 0.1, line(y) - 0.26), (_, y) => line(y), sm);
+      for (let i = 0; i < s.steps - 1; i++) this.box(s.x, Math.min(low + dir * i * step, low + dir * (i + 1) * step), GROUND + rise * i - 0.02, s.w, step, rise + 0.02, sm);
+      this.box(s.landing.x, s.landing.y, FLOOR_1 - 0.2, s.landing.w, s.landing.d, 0.2, sm);
+      const left = s.x < box.x;
+      const [outer, inner] = left ? [s.x + 0.05, s.x + s.w - 0.05] : [s.x + s.w - 0.05, s.x + 0.05];
+      for (const y of [s.landing.y + 0.1, s.landing.y + s.landing.d - 0.1]) this.box(outer - 0.1, y - 0.1, GROUND, 0.2, 0.2, FLOOR_1 - 0.2 - GROUND, sm);
+      const foot = low + dir * step * 0.5;
+      const head = s.up === 'rear' ? s.landing.y + s.landing.d : s.landing.y;
+      const end = s.up === 'rear' ? s.landing.y : s.landing.y + s.landing.d;
+      const lift = (y: number) => line(y) + rise * 0.5;
+      fence(outer, foot, lift(foot), outer, head, FLOOR_1);
+      fence(outer, head, FLOOR_1, outer, end, FLOOR_1);
+      fence(outer, end - dir * 0.05, FLOOR_1, inner, end - dir * 0.05, FLOOR_1);
+      // The side beside the house needs a rail only where there is no wall to lean on.
+      const beside = (y: number) => p.rooms.some((r) => !r.floor && this.here(r.id) && y > r.y - 0.05 && y < r.y + r.d + 0.05 && Math.abs((left ? r.x : r.x + r.w) - (left ? s.x + s.w : s.x)) < 0.3);
+      let from: number | null = null;
+      const cuts = Array.from({ length: 41 }, (_, i) => foot + ((head - foot) * i) / 40);
+      cuts.forEach((y, i) => {
+        const bare = i < 40 && !beside(y);
+        if (bare && from === null) from = y;
+        if (!bare && from !== null) {
+          fence(inner, from, lift(from), inner, y, i === 40 ? FLOOR_1 : lift(y));
+          from = null;
+        }
+      });
     }
     // Railing wherever the terrace meets the open air, with a gap at the stairs.
-    const inTerrace = (x: number, y: number) => b.terrace.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.d);
     const upper = p.rooms.filter((r) => r.floor === 1 && this.here(r.id));
     const inSlab = (x: number, y: number) => b.slab.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.d);
-    void inTerrace;
     const bars = (x0: number, y0: number, x1: number, y1: number) => {
       const len = Math.hypot(x1 - x0, y1 - y0);
       if (len < 0.05) return;
       const horizontal = Math.abs(x1 - x0) > Math.abs(y1 - y0);
-      const line = (z: number, h: number) => (horizontal ? this.box(Math.min(x0, x1), y0 - 0.025, FLOOR_1 + z, len, 0.05, h, rail) : this.box(x0 - 0.025, Math.min(y0, y1), FLOOR_1 + z, 0.05, len, h, rail));
-      line(0.95, 0.05);
-      line(0.5, 0.03);
-      const n = Math.max(1, Math.ceil(len / 1.2));
-      for (let i = 0; i <= n; i++) this.box(x0 + ((x1 - x0) * i) / n - 0.025, y0 + ((y1 - y0) * i) / n - 0.025, FLOOR_1, 0.05, 0.05, 1, rail);
+      fence(x0, y0, FLOOR_1, x1, y1, FLOOR_1);
       this.solids.push(horizontal ? { x: Math.min(x0, x1), y: y0 - 0.05, w: len, d: 0.1, z0: FLOOR_1, z1: FLOOR_1 + 1 } : { x: x0 - 0.05, y: Math.min(y0, y1), w: 0.1, d: len, z0: FLOOR_1, z1: FLOOR_1 + 1 });
     };
     const covered = (x: number, y: number) => upper.some((r) => x > r.x - 0.05 && x < r.x + r.w + 0.05 && y > r.y - 0.05 && y < r.y + r.d + 0.05);
@@ -562,7 +648,7 @@ export class HouseScene {
           const sa = inSlab(ax, ay);
           const sb = inSlab(bx, by);
           let need = q < hi - 0.01 && sa !== sb && !(sa ? covered(ax, ay) : covered(bx, by));
-          if (need && s && dir === 'v' && Math.abs(line - (s.x < box.x ? box.x : box.x + box.w)) < 0.05 && m2 > s.landing.y && m2 < s.landing.y + s.landing.d) need = false;
+          if (need && s && dir === 'v' && Math.min(Math.abs(line - s.x - s.w), Math.abs(line - s.x)) < 0.2 && m2 > s.landing.y && m2 < s.landing.y + s.landing.d) need = false;
           if (need && start === null) start = q;
           if (!need && start !== null) {
             dir === 'h' ? bars(start, line, q, line) : bars(line, start, line, q);
@@ -573,6 +659,12 @@ export class HouseScene {
     };
     edges('h');
     edges('v');
+    if (metal.length) {
+      const m3 = new THREE.Mesh(mergeGeometries(metal)!, this.paint(COLOR.rail, { roughness: 0.5, metalness: 0.3 }));
+      metal.forEach((g) => g.dispose());
+      m3.castShadow = true;
+      this.house.add(m3);
+    }
   }
 
   private drawRoofs(rooms: Room[], slabHere: boolean) {
@@ -641,11 +733,13 @@ export class HouseScene {
         add(0, d * 0.16, 0.48, w, d * 0.64, 0.05, '#3f78b5'); for (const s of [-1, 1]) add(s * w * 0.23, B + 0.36, 0.5, w * 0.38, 0.36, 0.1, '#ffffff'); break;
       case 'wardrobe': add(0, 0, 0, w, d, 2, '#a9774f'); add(0, d / 2, 0.05, 0.015, 0.02, 1.9, '#7b5233'); for (const s of [-1, 1]) add(s * 0.06, d / 2 + 0.02, 0.95, 0.02, 0.03, 0.16, '#e0d2ab'); break;
       case 'desk': add(0, 0, 0.7, w, d, 0.04, '#b98a5e'); legs(0.7, '#6d6a62'); add(0, B + 0.12, 0.74, 0.5, 0.03, 0.32, '#39434a'); add(0, d / 2 + 0.2, 0, 0.42, 0.42, 0.44, '#6f8f86'); break;
-      case 'sofa': add(0, 0.05, 0.1, w, d - 0.1, 0.32, '#5f8d86'); add(0, B + 0.1, 0.1, w, 0.2, 0.7, '#527c76'); for (const s of [-1, 1]) add(s * (w / 2 - 0.09), 0.02, 0.1, 0.18, d - 0.04, 0.5, '#527c76'); add(0, d / 2 + 0.75, 0.32, 0.9, 0.5, 0.05, '#b98a5e'); add(0, d / 2 + 0.75, 0, 0.7, 0.34, 0.32, '#8a5a3b'); break;
+      case 'sofa': add(0, 0.05, 0.1, w, d - 0.1, 0.32, '#5f8d86'); add(0, B + 0.1, 0.1, w, 0.2, 0.7, '#527c76'); for (const s of [-1, 1]) add(s * (w / 2 - 0.09), 0.02, 0.1, 0.18, d - 0.04, 0.5, '#527c76');
+        for (const s of [-1, 1]) { add(s * w * 0.21, 0.09, 0.42, w * 0.4, d - 0.32, 0.1, '#6d9b93'); add(s * w * 0.3, B + 0.27, 0.5, 0.4, 0.13, 0.34, '#e2b65a'); } break;
+      case 'coffee': add(0, 0, 0.34, w, d, 0.05, '#b98a5e'); legs(0.34, '#8a5a3b', 0.08); add(0.1, 0, 0.39, 0.26, 0.18, 0.03, '#6f8f86'); break;
       case 'tv': add(0, 0, 0, w, d, 0.45, '#b98a5e'); add(0, B + 0.12, 0.55, 1.15, 0.05, 0.65, '#20272b', { roughness: 0.3 }); add(0, B + 0.12, 0.45, 0.3, 0.12, 0.1, '#20272b'); break;
       case 'dining': add(0, 0, 0.7, w, 0.8, 0.05, '#b98a5e'); for (const sx of [-1, 1]) for (const sy of [-1, 1]) { add(sx * (w / 2 - 0.1), sy * 0.3, 0, 0.05, 0.05, 0.7, '#8a5a3b'); add(sx * w * 0.264, sy * (d / 2 - 0.21), 0, 0.38, 0.38, 0.44, '#c79f72'); } break;
       case 'counter': add(0, 0, 0, w, d, 0.84, '#e9e4d8'); add(0, 0, 0.84, w + 0.02, d + 0.02, 0.05, '#4d5557'); add(-w * 0.25, 0, 0.885, 0.5, 0.38, 0.012, '#c5cdd0', { metalness: 0.6, roughness: 0.3 }); add(-w * 0.25, B + 0.08, 0.88, 0.03, 0.03, 0.26, '#c5cdd0', { metalness: 0.7, roughness: 0.3 });
-        for (const s of [0, 1]) round(w * 0.17 + s * 0.3, 0, 0.89, 0.1, 0.03, '#22282a'); for (let i = 1; i < 4; i++) add(-w / 2 + (w * i) / 4, d / 2 + 0.002, 0.06, 0.012, 0.01, 0.74, '#cfc8b8'); add(0, B + 0.17, 1.5, w * 0.4, 0.32, 0.6, '#e9e4d8'); break;
+        for (const s of [0, 1]) round(w * 0.17 + s * 0.3, 0, 0.89, 0.1, 0.03, '#22282a'); for (let i = 1; i < 4; i++) add(-w / 2 + (w * i) / 4, d / 2 + 0.002, 0.06, 0.012, 0.01, 0.74, '#cfc8b8'); if (!f.underWindow) add(0, B + 0.17, 1.5, w * 0.6, 0.32, 0.6, '#e9e4d8'); break;
       case 'fridge': add(0, 0, 0, w, d, 1.65, '#dfe4e5', { roughness: 0.4 }); add(0, d / 2 + 0.003, 1.1, w, 0.01, 0.015, '#a9b1b3'); add(-w * 0.38, d / 2 + 0.03, 0.75, 0.03, 0.04, 0.3, '#9aa3a5'); break;
       case 'toilet': add(0, B + 0.09, 0.35, 0.4, 0.17, 0.4, '#ffffff', { roughness: 0.3 }); round(0, 0.08, 0, 0.19, 0.4, '#ffffff', 1.3); break;
       case 'basin': add(0, 0, 0.76, w, d, 0.12, '#ffffff', { roughness: 0.3 }); round(0, 0, 0, 0.08, 0.76, '#ffffff'); add(0, B + 0.05, 0.88, 0.03, 0.03, 0.12, '#c5cdd0', { metalness: 0.7, roughness: 0.3 }); add(0, B + 0.012, 1.2, 0.45, 0.02, 0.6, '#cfe3ea', { roughness: 0.1, metalness: 0.4 }); break;
@@ -676,28 +770,36 @@ export class HouseScene {
     this.tour = { path, i: 1, hold: 0.6 };
   }
 
+  /** Height of the stairs at a point, or null beside them. */
+  private stairAt(x: number, y: number): number | null {
+    const s = this.state!.building.stairs;
+    if (!s || !this.state!.project.slab || !this.here(SLAB_ID) || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.d) return null;
+    if (y > s.landing.y && y < s.landing.y + s.landing.d) return FLOOR_1;
+    const run = s.d - 1;
+    const t = s.up === 'rear' ? (s.y + s.d - y) / run : (y - s.y) / run;
+    return GROUND + (FLOOR_1 - GROUND) * Math.max(0, Math.min(1, t + 0.05));
+  }
+
   /** Height of the floor under a point, for someone who is at height z now. */
   private floorAt(x: number, y: number, z: number): number {
     const { building: b, project: p } = this.state!;
     if (p.slab && this.here(SLAB_ID)) {
-      const s = b.stairs;
-      if (s && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.d) {
-        if (y > s.landing.y && y < s.landing.y + s.landing.d) return z > 1.5 ? FLOOR_1 : GROUND;
-        const run = s.d - 1;
-        const t = s.up === 'rear' ? (s.y + s.d - y) / run : (y - s.y) / run;
-        const h = GROUND + (FLOOR_1 - GROUND) * Math.max(0, Math.min(1, t + 0.05));
-        if (Math.abs(h - z) < 0.7) return h;
-      }
+      const h = this.stairAt(x, y);
+      if (h !== null && Math.abs(h - z) < 0.7) return h;
       if (z > 1.8 && b.slab.some((r) => x > r.x - 0.15 && x < r.x + r.w + 0.15 && y > r.y - 0.15 && y < r.y + r.d + 0.15)) return FLOOR_1;
     }
     return p.rooms.some((r) => r.floor === 0 && this.here(r.id) && x > r.x - 0.15 && x < r.x + r.w + 0.15 && y > r.y - 0.15 && y < r.y + r.d + 0.15) ? 0 : GROUND;
   }
 
   private blocked(x: number, y: number, z: number, rad = 0.2): boolean {
-    const { plot, slab } = this.state!.project;
+    const { plot } = this.state!.project;
     if (x < rad || y < rad || x > plot.w - rad || y > plot.d - rad) return true;
-    const s = this.state!.building.stairs;
-    if (slab && s && this.here(SLAB_ID) && z < 1.5 && x > s.x - rad && x < s.x + s.w + rad && y > s.landing.y - rad && y < s.landing.y + s.landing.d + rad) return true;
+    // Nobody walks under the stairs, up through them, or over an edge.
+    for (const [dx, dy] of [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]]) {
+      const h = this.stairAt(x + dx, y + dy);
+      if (h !== null && h - z > 0.7) return true;
+      if (z - this.floorAt(x + dx, y + dy, z) > 0.6) return true;
+    }
     const f = this.floorAt(x, y, z);
     if (f - z > 0.5) return true;
     return this.solids.some((q) => z + 0.45 < q.z1 && z + 1.5 > q.z0 && x > q.x - rad && x < q.x + q.w + rad && y > q.y - rad && y < q.y + q.d + rad);

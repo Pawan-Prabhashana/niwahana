@@ -16,7 +16,7 @@ Built by TEAM 404, NSBM Green University, for Devthon 4.0.
 | **Plans the stages** | Finds the cheapest building order, counting building, rework, restarting work and rent. Runs in the browser. |
 | **Suggests layouts** | Draws several houses that fit your land, ranked with a model trained on 16,988 real homes. |
 | **Turns a floor plan picture into a house** | A small neural network in your browser finds the walls and rooms. The picture never leaves your device. |
-| **2D, 3D and walking** | Edit in 2D, turn the house in 3D, then walk inside with keys, mouse or a thumb pad. A slider shows each stage. |
+| **2D, 3D and walking** | Edit in 2D, turn the house in 3D, then walk inside with keys, mouse or a thumb pad, in full screen, with an imaginary neighbourhood around it. A slider shows each stage. |
 | **What if?** | "My mother is moving in", "we have 10 lakhs less". See the change before you accept it. |
 | **Liveable home checklist** | Every stage must work as a home. Risky items become questions for an engineer, plumber or electrician. |
 | **Costs with a source** | Quantities come from the 3D house, rates from the Central Province Building Schedule of Rates, 2026 mid-year revision. |

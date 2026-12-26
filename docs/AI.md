@@ -44,6 +44,8 @@ A network with two hidden layers (24 and 12 units) learned to tell real homes fr
 | Prefers the real home when all rooms are mixed | 99.6% | 98.0% |
 | Prefers the real home when two rooms are swapped | 94.0% | 88.8% |
 
+Furniture is placed by fixed rules, not by AI: nothing tall stands in front of a window, the TV faces the sofa, and there is a way between all doors. Tests check this on 97 generated houses.
+
 The site tries thousands of arrangements on the family's land, removes the ones that break rules, and uses this score as one part of the ranking. ResPlan homes come from online property listings and may not match Sri Lankan habits, so the score is a hint. It says nothing about safety.
 
 ## 4. Reading a picture of a floor plan
@@ -74,4 +76,4 @@ This is why the site shows what was found on top of the picture and lets people 
 
 Quantities, such as the area of each wall, are measured from the 3D house. Rates come from the Central Province Building Schedule of Rates, 2026 mid-year revision. We add 16% to 26% for overheads and profit, as the schedule allows, and show a higher top value for small jobs. VAT is not included.
 
-For the sample house this gives Rs. 71.2 lakhs with standard finishes, against the 71 lakhs of test prices in our proposal. The two are not independent proof, and a quantity surveyor still needs to review them.
+For the sample house this gives Rs. 71.3 lakhs with standard finishes, against the 71 lakhs of test prices in our proposal. The two are not independent proof, and a quantity surveyor still needs to review them.
