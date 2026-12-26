@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: niwahana
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-niwahana}
+      POSTGRES_DB: niwahana
+    volumes:
+      - data:/var/lib/postgresql/data
+    # Only this computer can reach the database. Port 5433 avoids a clash with a local PostgreSQL.
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U niwahana"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://niwahana:${POSTGRES_PASSWORD:-niwahana}@db:5432/niwahana
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run "openssl rand -base64 32" and put the answer in .env}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${PORT:-3000}:3000"
+    restart: unless-stopped
+volumes:
+  data:
