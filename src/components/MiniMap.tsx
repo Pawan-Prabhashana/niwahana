@@ -17,7 +17,7 @@ export function MiniMap({ project: p, building: b, here, floor, room, arrow, onG
         {rooms.map((r) => (
           <g key={r.id} role="button" tabIndex={0} aria-label={partName(t, p, r.id)} className="group cursor-pointer outline-none" onClick={() => onGo(r.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onGo(r.id); } }}>
             <title>{partName(t, p, r.id)}</title>
-            <rect x={r.x} y={r.y} width={r.w} height={r.d} stroke="#183e6f" strokeWidth={0.16} className={`transition-colors group-hover:fill-sky group-focus-visible:fill-sun ${room === r.id ? 'fill-sun' : 'fill-white'}`} />
+            <rect x={r.x} y={r.y} width={r.w} height={r.d} stroke="#004aad" strokeWidth={0.16} className={`transition-colors group-hover:fill-sky group-focus-visible:fill-sun ${room === r.id ? 'fill-sun' : 'fill-white'}`} />
           </g>
         ))}
         {b.walls.filter((q) => q.floor === floor).flatMap((q) => q.openings.filter((o) => o.kind === 'door' && here.includes(o.room)).map((o) => {
@@ -26,8 +26,8 @@ export function MiniMap({ project: p, building: b, here, floor, room, arrow, onG
           return <line key={`${q.id}${o.at}`} x1={q.dir === 'h' ? x - o.width / 2 : x} x2={q.dir === 'h' ? x + o.width / 2 : x} y1={q.dir === 'h' ? y : y - o.width / 2} y2={q.dir === 'h' ? y : y + o.width / 2} stroke="#fff" strokeWidth={0.24} />;
         }))}
         <g ref={arrow} className="pointer-events-none">
-          <path d="M0 0 L-1.7 -2.8 A3.3 3.3 0 0 1 1.7 -2.8 Z" fill="#1f5fae" opacity={0.28} />
-          <circle r={0.42} fill="#1f5fae" stroke="#fff" strokeWidth={0.16} />
+          <path d="M0 0 L-1.7 -2.8 A3.3 3.3 0 0 1 1.7 -2.8 Z" fill="#004aad" opacity={0.28} />
+          <circle r={0.42} fill="#004aad" stroke="#fff" strokeWidth={0.16} />
         </g>
       </svg>
     </nav>

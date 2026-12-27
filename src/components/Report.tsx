@@ -7,6 +7,7 @@ import { n1, partName, useT } from '@/lib/i18n';
 import type { Key } from '@/lib/i18n/en';
 import { SOURCE } from '@/lib/rates/central-2026';
 import { loadSaved, useStore } from '@/lib/store';
+import { Mark } from './Header';
 import { stagesFromDates } from './HouseView';
 import { Plan2D } from './Plan2D';
 import { earlyName, earlyWhy, flagText, lakhs, monthNo } from './studio/words';
@@ -56,7 +57,7 @@ export function Report() {
   return (
     <article className="mx-auto w-full max-w-4xl bg-card px-6 py-10 sm:px-12 print:max-w-none print:p-0">
       <div className="no-print mb-8 flex flex-wrap gap-3 border-b border-line pb-6"><button type="button" className="btn btn-main" onClick={() => window.print()}><Printer size={18} aria-hidden /> {t('printPdf')}</button><Link href="/plan" className="btn btn-line">{t('back')}</Link></div>
-      <p className="font-semibold text-blue">Niwahana නිවහන</p>
+      <p className="flex items-center gap-3 text-lg font-semibold text-blue"><Mark className="h-10 w-11" /> Niwahana නිවහන</p>
       <h1 className="mt-1 text-4xl">{p.title || t(p.sample ? 'sampleName' : 'unnamed')}</h1>
       <p className="mt-2 text-soft">{new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : `${lang}-LK`, { dateStyle: 'long' })}. {t('landArea', { p: n1((p.plot.w * p.plot.d) / 25.29), m: Math.round(p.plot.w * p.plot.d) })}. {t('people')}: {p.family.people}.</p>
       {best && <p className="mt-5 text-xl">{t('totalCost')}: <strong>{lakhs(t, best.total)}</strong>. {t('reworkInside')}: <strong>{lakhs(t, best.rework)}</strong>. {t('moveInMonth')}: <strong>{t('month', { n: monthNo(best.moveIn) })}</strong>.</p>}

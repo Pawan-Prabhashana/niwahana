@@ -137,7 +137,7 @@ export function Plan2D({ project: p, building: b, floor = 0, stage, stageOf, sel
       })}
       <g pointerEvents="none">{walls.map((w) => <WallMark key={w.id} w={w} here={here} p={p} />)}</g>
       {onChange && rooms.filter((r) => r.id === selected && !r.built).map((r) => (
-        <circle key={r.id} cx={r.x + r.w} cy={r.y + r.d} r={0.32} fill="#1f5fae" stroke="#fff" strokeWidth={0.09} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => { e.stopPropagation(); begin(e, r, 'size'); }} />
+        <circle key={r.id} cx={r.x + r.w} cy={r.y + r.d} r={0.32} fill="#004aad" stroke="#fff" strokeWidth={0.09} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => { e.stopPropagation(); begin(e, r, 'size'); }} />
       ))}
     </svg>
   );
@@ -151,13 +151,13 @@ function WallMark({ w, here, p }: { w: Wall; here: (id: string) => boolean; p: P
   const line = (s: number, e: number, k: string, props: React.SVGProps<SVGLineElement>) => (w.dir === 'h' ? <line key={k} x1={s} x2={e} y1={w.line} y2={w.line} {...props} /> : <line key={k} x1={w.line} x2={w.line} y1={s} y2={e} {...props} />);
   const out = [];
   let pos = w.from - width / 2;
-  const wall = on ? { stroke: '#22343a', strokeWidth: width } : { stroke: '#1f5fae', strokeWidth: 0.07, strokeDasharray: '0.22 0.16' };
+  const wall = on ? { stroke: '#22343a', strokeWidth: width } : { stroke: '#004aad', strokeWidth: 0.07, strokeDasharray: '0.22 0.16' };
   for (const o of [...w.openings].sort((a, b) => a.at - b.at)) {
     const s = w.from + o.at - o.width / 2;
     const e = s + o.width;
     if (!here(o.room)) continue;
     out.push(line(pos, s, `w${s}`, wall));
-    if (o.kind === 'window') out.push(line(s, e, `g${s}`, { stroke: '#ffffff', strokeWidth: width }), line(s, e, `h${s}`, { stroke: '#1f5fae', strokeWidth: 0.05 }));
+    if (o.kind === 'window') out.push(line(s, e, `g${s}`, { stroke: '#ffffff', strokeWidth: width }), line(s, e, `h${s}`, { stroke: '#004aad', strokeWidth: 0.05 }));
     else {
       const into = w.b === o.room ? 1 : -1;
       const end = o.hinge === 'end';

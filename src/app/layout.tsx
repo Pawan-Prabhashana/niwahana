@@ -18,7 +18,7 @@ const description = 'Plan a house your family can live in now and grow later. Te
 export async function generateMetadata(): Promise<Metadata> {
   return { metadataBase: new URL(env.url), title: { default: title, template: '%s | Niwahana' }, description, applicationName: 'Niwahana', openGraph: { title, description, type: 'website', images: ['/og.png'] }, twitter: { card: 'summary_large_image' } };
 }
-export const viewport: Viewport = { themeColor: '#183e6f', width: 'device-width', initialScale: 1 };
+export const viewport: Viewport = { themeColor: '#004aad', width: 'device-width', initialScale: 1 };
 
 /** A saved choice wins. Otherwise the browser's first Sinhala, Tamil or English preference is used. */
 async function language(): Promise<Lang> {

@@ -62,7 +62,7 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
       <ol className="mt-5 space-y-3">
         {best.stages.map((s, i) => (
           <li key={i}>
-            <button type="button" onClick={() => onStage(i)} aria-pressed={stage === i} className="w-full rounded-xl border-2 border-line bg-card p-4 text-left transition-colors hover:border-blue aria-pressed:border-blue aria-pressed:bg-[#f5f8fd] aria-pressed:shadow-[0_6px_20px_-10px_#1f5fae80]">
+            <button type="button" onClick={() => onStage(i)} aria-pressed={stage === i} className="w-full rounded-xl border-2 border-line bg-card p-4 text-left transition-colors hover:border-blue aria-pressed:border-blue aria-pressed:bg-[#f4f8fe] aria-pressed:shadow-[0_6px_20px_-10px_#004aad80]">
               <span className="flex items-baseline justify-between gap-3"><span className="font-display text-lg font-bold">{t('stageN', { n: i + 1 })}</span><span className="num font-semibold">{lakhs(t, s.cost)}</span></span>
               <span className="mt-1 block">{s.parts.map((id) => partName(t, p, id)).join(', ')}</span>
               <span className="num mt-1.5 block text-[0.9375rem] text-soft">{!hideMoney && `${t('paidBy', { n: monthNo(s.month) })}. `}{t('costRange')}: {t('lakhsRange', { a: n1(s.cost - range[i][2] + range[i][0]), b: n1(s.cost - range[i][2] + range[i][1]) })}.</span>

@@ -1,11 +1,11 @@
 @import 'tailwindcss';
 
-/* Colours and type come from the TEAM 404 proposal, so the site and the document look like one product. */
+/* The main blue is the blue of the logo. Navy is the same blue pressed down, deep is it at night, and sky is a tint of it. */
 @theme {
-  --color-navy: #183e6f;
-  --color-deep: #0f2b50;
-  --color-blue: #1f5fae;
-  --color-sky: #e4ecf8;
+  --color-navy: #003a88;
+  --color-deep: #06214f;
+  --color-blue: #004aad;
+  --color-sky: #e3ecf9;
   --color-ink: #14262b;
   --color-soft: #46585d;
   --color-line: #c5cdc9;
@@ -41,7 +41,7 @@
 @layer components {
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.5rem 1.1rem; font-weight: 600; line-height: 1.25; border: 1.5px solid transparent; border-radius: 0.65rem; transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; text-align: center; }
   .btn:active:not(:disabled) { transform: translateY(1px); }
-  .btn-main { background: var(--color-blue); color: #fff; box-shadow: 0 1px 2px #0f2b5033, 0 4px 12px -4px #1f5fae66; }
+  .btn-main { background: var(--color-blue); color: #fff; box-shadow: 0 1px 2px #06214f33, 0 4px 12px -4px #004aad66; }
   .btn-main:hover:not(:disabled) { background: var(--color-navy); }
   .btn-line { background: var(--color-card); color: var(--color-blue); border-color: var(--color-blue); }
   .btn-line:hover:not(:disabled) { background: var(--color-sky); }
@@ -51,7 +51,7 @@
   .btn-quiet:hover:not(:disabled) { background: var(--color-sky); }
   .btn:disabled { opacity: 0.45; }
   .field { width: 100%; min-height: 2.75rem; padding: 0.45rem 0.7rem; background: var(--color-card); border: 1.5px solid var(--color-line); border-radius: 0.55rem; color: var(--color-ink); }
-  .field:focus { border-color: var(--color-blue); outline: 3px solid #1f5fae33; outline-offset: 0; }
+  .field:focus { border-color: var(--color-blue); outline: 3px solid #004aad33; outline-offset: 0; }
   /* A white sheet with soft edges, for content that stands on its own. */
   .card { background: var(--color-card); border-radius: 1rem; box-shadow: 0 1px 2px #14262b14, 0 8px 28px -14px #14262b38; }
   /* Controls that float over the house. */

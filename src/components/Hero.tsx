@@ -76,7 +76,7 @@ export function Hero({ project, building, best }: { project: Project; building: 
           <img key={`${i}${evening}`} src={`/looks/hero-${i + 1}-${evening ? 'evening' : 'day'}.webp`} width={1600} height={900} alt="" fetchPriority={i ? 'low' : 'high'} className={`absolute inset-0 h-full w-full object-cover object-[72%_50%] transition-opacity duration-700 ${i === stage ? 'opacity-100' : 'opacity-0'}`} />
         ))}
         <div ref={host} role="img" aria-label={t('stageN', { n: stage + 1 })} className={`absolute inset-0 transition-opacity duration-1000 ${live ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-deep via-deep/0 to-deep/0 lg:bg-[linear-gradient(90deg,#0f2b50_0%,#0f2b50f2_26%,#0f2b5099_44%,#0f2b5000_62%)]" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-deep via-deep/0 to-deep/0 lg:bg-[linear-gradient(90deg,#06214f_0%,#06214ff2_26%,#06214f99_44%,#06214f00_62%)]" />
         <button type="button" aria-pressed={evening} onClick={() => setEvening(!evening)} className="absolute right-4 top-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-deep/70 px-4 font-semibold backdrop-blur-md transition-colors hover:bg-deep lg:right-6 lg:top-6">
           {evening ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />} {t(evening ? 'morning' : 'evening')}
         </button>
