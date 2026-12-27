@@ -15,18 +15,18 @@
   --color-sand: #eddfb4;
   --color-clay: #ae4422;
   --color-leaf: #3c6b3a;
-  --font-display: 'Bricolage Grotesque Variable', 'Noto Sans Sinhala Variable', 'Noto Sans Tamil Variable', system-ui, sans-serif;
-  --font-sans: 'Hanken Grotesk Variable', 'Noto Sans Sinhala Variable', 'Noto Sans Tamil Variable', system-ui, sans-serif;
+  --font-display: 'Poppins', 'Abhaya', 'Noto Sans Tamil Variable', system-ui, sans-serif;
+  --font-sans: 'Poppins', 'Yaldevi', 'Noto Sans Tamil Variable', system-ui, sans-serif;
 }
 
 @layer base {
   html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
   /* The workspace fills the window exactly. Its panels scroll, the page does not. */
   @media (min-width: 1100px) { body:has([data-workspace]) { height: 100dvh; } body:has([data-workspace]) main { min-height: 0; } }
-  body { background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); font-size: 1.0625rem; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  body { background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); font-size: 1rem; line-height: 1.6; -webkit-font-smoothing: antialiased; }
   /* Sinhala and Tamil letters stack above and below the line, so they need more room. */
   :lang(si), :lang(ta) { line-height: 1.75; }
-  h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+  h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 700; line-height: 1.16; letter-spacing: -0.025em; text-wrap: balance; }
   :lang(si) :is(h1, h2, h3, h4), :lang(ta) :is(h1, h2, h3, h4), :is(h1, h2, h3, h4):is(:lang(si), :lang(ta)) { line-height: 1.4; letter-spacing: 0; }
   p { text-wrap: pretty; }
   /* Long Tamil words may break on very narrow phones instead of widening the page. */
@@ -66,7 +66,9 @@
   .range::-webkit-slider-thumb { appearance: none; width: 1.6rem; height: 1.6rem; margin-top: -0.61rem; border-radius: 50%; background: var(--color-blue); border: 3px solid #fff; box-shadow: 0 1px 4px #0004; }
   .range::-moz-range-thumb { width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--color-blue); border: 3px solid #fff; box-shadow: 0 1px 4px #0004; }
   .num { font-variant-numeric: tabular-nums; }
+  .pop { animation: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

@@ -1,5 +1,6 @@
 import { area, boundsOf, type Building, build, overlap, type Rect, snap, windowNeed } from './geometry';
 import { blockers } from './problem';
+import { gaps, tidy } from './tidy';
 import { boundsRatio, familiarity } from '../ml/arrangement';
 import type { Family, Finish, Project, Room, RoomKind } from './types';
 
@@ -71,8 +72,11 @@ export function suggestLayouts(q: LayoutRequest, options: { count?: number; mill
   const keep: LayoutIdea[] = [];
   const t0 = Date.now();
   for (let t = 0; t < tries && Date.now() - t0 < milliseconds; t++) {
-    const p = attempt();
-    if (!p) continue;
+    const made = attempt();
+    if (!made) continue;
+    // Rooms placed from different sides can end up a hand's width apart. They are joined here, never left with a dark slot between them.
+    const p = tidy(made);
+    if (gaps(p.rooms).length) continue;
     const b = build(p);
     const bad = blockers(p).filter((k) => k !== 'allBuilt' && k !== 'tooMany');
     if (bad.length) continue;

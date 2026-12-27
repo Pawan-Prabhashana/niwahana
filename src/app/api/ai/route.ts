@@ -1,5 +1,5 @@
 import { TaskInput } from '@/lib/ai/schema';
-import { askAnything, askChange, askStory } from '@/server/ai';
+import { askAnything, askChange, askCommand, askStory } from '@/server/ai';
 import { hasAi } from '@/server/env';
 import { allow, body, fail, reply, sameSite, visitor } from '@/server/guard';
 
@@ -15,6 +15,7 @@ export async function POST(req: Request) {
   try {
     if (q.task === 'story') return reply({ story: await askStory(q.text, q.lang) });
     if (q.task === 'change') return reply({ changes: await askChange(q.text, q.lang, q.parts) });
+    if (q.task === 'command') return reply({ commands: await askCommand(q.text, q.lang, q.parts) });
     return reply({ answer: (await askAnything(q.text, q.lang, q.facts)).slice(0, 2000).replace(/\s*\u2014\s*/g, ', ') });
   } catch (e) {
     console.error('AI request failed:', e instanceof Error ? e.message : e);

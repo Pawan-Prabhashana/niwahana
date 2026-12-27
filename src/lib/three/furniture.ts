@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Furniture } from '../house/furnish';
 import { cushion, cylinder, type Kit, lathe, pillow, rounded, tube } from './kit';
-import { albedoOf, type Look } from './materials';
+import type { Look } from './materials';
 import type { ModelName } from './models';
 
 type V3 = [number, number, number];
@@ -36,7 +36,7 @@ export class Pen {
   shade(k: Look, x: number, y: number, z: number, w: number, h: number, d: number) {
     const a = new THREE.Vector3(x - w / 2, y, z - d / 2).applyMatrix4(this.m);
     const b = new THREE.Vector3(x + w / 2, y + h, z + d / 2).applyMatrix4(this.m);
-    this.kit.block(albedoOf(k), Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z), Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z));
+    this.kit.block(this.kit.albedo(k), Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z), Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z));
   }
 }
 

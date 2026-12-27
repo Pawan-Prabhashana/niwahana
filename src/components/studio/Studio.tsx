@@ -9,6 +9,8 @@ import { loadSaved, openSample, useStore, type View } from '@/lib/store';
 import { HouseView, stagesFromDates } from '../HouseView';
 import { Plan2D } from '../Plan2D';
 import { FullButton, Tabs, useFull } from '../ui';
+import { Assistant } from './Assistant';
+import { DesignPanel } from './DesignPanel';
 import { Ideas } from './Ideas';
 import { FamilyPanel, RoomsPanel, WhatIfPanel } from './LeftPanels';
 import { NeedsForm } from './NeedsForm';
@@ -18,7 +20,7 @@ import { savePlan, ShareDialog } from './Share';
 import { Start } from './Start';
 
 type Step = 'start' | 'needs' | 'ideas' | 'photo' | 'work';
-type Left = 'whatif' | 'rooms' | 'family';
+type Left = 'whatif' | 'design' | 'rooms' | 'family';
 type Right = 'stages' | 'checks' | 'costs';
 
 export function Studio({ account, begin }: { account: 'off' | 'out' | 'in'; begin?: 'photo' | 'sample' | 'new' }) {
@@ -95,10 +97,11 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
   const showFloor = hasUp ? floor : 0;
   const label = `${t('tabHouse')}, ${t('stageN', { n: at + 1 })}`;
 
-  const lefts = [{ id: 'whatif' as const, name: t('tabWhatIf') }, { id: 'rooms' as const, name: t('tabRooms'), mark: blocked.length > 0 }, { id: 'family' as const, name: t('tabFamily') }];
+  const lefts = [{ id: 'whatif' as const, name: t('tabWhatIf') }, { id: 'design' as const, name: t('tabDesign') }, { id: 'rooms' as const, name: t('tabRooms'), mark: blocked.length > 0 }, { id: 'family' as const, name: t('tabFamily') }];
   const rights = [{ id: 'stages' as const, name: t('tabStages'), mark: !!plan && !plan.best }, { id: 'checks' as const, name: t('tabChecks') }, { id: 'costs' as const, name: t('tabCosts') }];
   const panel = (id: Left | Right) => {
     if (id === 'whatif') return <WhatIfPanel />;
+    if (id === 'design') return <DesignPanel />;
     if (id === 'rooms') return <RoomsPanel />;
     if (id === 'family') return <FamilyPanel />;
     if (id === 'costs') return house ? <CostsPanel project={p} /> : <Blocked />;
@@ -134,10 +137,11 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
             {hasUp && <div className="glass absolute left-3 top-3 z-10 flex gap-1 p-1" role="group" aria-label={t('editingFloor')}>{([0, 1] as const).map((f) => <button key={f} type="button" aria-pressed={showFloor === f} onClick={() => setFloor(f)} className="min-h-9 rounded-md px-3 font-semibold aria-pressed:bg-navy aria-pressed:text-white">{t(f ? 'upperFloor' : 'groundFloor')}</button>)}</div>}
             <div className="min-h-0 grow p-3"><Plan2D project={p} building={building} floor={showFloor} stage={at} stageOf={stageOf} selected={s.selected} label={label}
               onSelect={(id) => { s.select(id); if (id) { setLeft('rooms'); if (!wide) setPhone('rooms'); } }}
-              onChange={(r, done) => s.edit((q) => ({ ...q, sample: false, rooms: q.rooms.map((x) => (x.id === r.id ? r : x)) }), { quiet: !done })} /></div>
+              onChange={(r, done, exact) => s.edit((q) => ({ ...q, sample: false, rooms: q.rooms.map((x) => (x.id === r.id ? r : x)) }), { quiet: !done, exact })} /></div>
           </div>
         )}
       </div>
+      <Assistant onDesign={() => { setLeft('design'); if (!wide) setPhone('design'); }} />
       <div className="border-t border-line bg-card px-5 pb-3 pt-2">
         <input type="range" className="range" min={0} max={count - 1} step={1} value={at} disabled={count < 2} aria-label={t('stageSlider')} aria-valuetext={t('stageN', { n: at + 1 })} style={{ '--fill': `${count < 2 ? 100 : (at / (count - 1)) * 100}%` } as React.CSSProperties} onChange={(e) => s.setStage(+e.target.value)} />
         <div className="flex justify-between">{Array.from({ length: count }, (_, i) => <button key={i} type="button" onClick={() => s.setStage(i)} aria-pressed={i === at} className="text-[0.9375rem] text-soft hover:text-ink aria-pressed:font-bold aria-pressed:text-ink">{t('stageN', { n: i + 1 })}</button>)}</div>

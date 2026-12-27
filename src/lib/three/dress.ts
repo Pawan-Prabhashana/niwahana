@@ -3,7 +3,6 @@ import { footprint, type Furniture, limitsOf } from '../house/furnish';
 import type { Building, Rect, Wall } from '../house/geometry';
 import type { Room } from '../house/types';
 import { cylinder, folds, type Kit, lathe, rounded } from './kit';
-import { albedoOf } from './materials';
 import type { Pen } from './furniture';
 
 type Side = { w: Wall; into: 1 | -1 };
@@ -104,7 +103,7 @@ export function dress(r: Room, b: Building, items: Furniture[], here: (id: strin
     const m = new THREE.Matrix4().makeTranslation(a, base, c);
     kit.add('rugEdge', rounded(x1 - x0, 0.012, y1 - y0, 0.005, 2).translate(0, 0.006, 0), m, { zone, layer });
     kit.add('rug', rounded(x1 - x0 - 0.07, 0.016, y1 - y0 - 0.07, 0.006, 2).translate(0, 0.008, 0), m, { zone, layer });
-    kit.block(albedoOf('rug'), a - (x1 - x0) / 2, base, c - (y1 - y0) / 2, x1 - x0, 0.016, y1 - y0);
+    kit.block(kit.albedo('rug'), a - (x1 - x0) / 2, base, c - (y1 - y0) / 2, x1 - x0, 0.016, y1 - y0);
   }
 
   // A bedside table with a lamp where the corner beside the bed is free.

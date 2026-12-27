@@ -5,6 +5,7 @@ import { type Change, Changes } from '@/lib/ai/schema';
 import { readChange } from '@/lib/ai/read';
 import { addRoom, applyChanges, partInfo, PERCH } from '@/lib/house/changes';
 import { costSheet } from '@/lib/house/costs';
+import { resizeBest } from '@/lib/house/improve';
 import { type Finish, type Project, type RoadSide, type Room, ROOM_KINDS, type RoomKind, SLAB_ID } from '@/lib/house/types';
 import { n1, partName, useT } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
@@ -22,6 +23,8 @@ export function RoomsPanel() {
   const [full, setFull] = useState(false);
   if (!p) return null;
   const change = (id: string, x: Partial<Room>, keep = false) => edit((q) => ({ ...(keep ? q : own(q)), rooms: q.rooms.map((r) => (r.id === id ? { ...r, ...x } : r)) }));
+  /** Rooms attached to the side that moves go with it. When that is impossible the size still changes, and the plan says what is wrong. */
+  const size = (id: string, x: { w?: number; d?: number }) => edit((q) => resizeBest(own(q), id, [x]) ?? { ...own(q), rooms: q.rooms.map((r) => (r.id === id ? { ...r, ...x } : r)) });
   const add = (floor: 0 | 1) => {
     const next = addRoom(own(p), kind, floor, p.family.moveIn + 36);
     setFull(!next);
@@ -46,8 +49,8 @@ export function RoomsPanel() {
               </button>
               {open && (
                 <div className="grid grid-cols-2 gap-x-3 gap-y-4 pb-5">
-                  <NumberField label={t('widthM')} unit={t('unitMetres')} value={r.w} min={1.2} max={9} step={0.1} onChange={(v) => v && change(r.id, { w: Math.round(v * 10) / 10 })} />
-                  <NumberField label={t('depthM')} unit={t('unitMetres')} value={r.d} min={1.2} max={9} step={0.1} onChange={(v) => v && change(r.id, { d: Math.round(v * 10) / 10 })} />
+                  <NumberField label={t('widthM')} unit={t('unitMetres')} value={r.w} min={1.2} max={9} step={0.1} onChange={(v) => v && size(r.id, { w: Math.round(v * 10) / 10 })} />
+                  <NumberField label={t('depthM')} unit={t('unitMetres')} value={r.d} min={1.2} max={9} step={0.1} onChange={(v) => v && size(r.id, { d: Math.round(v * 10) / 10 })} />
                   {!r.built && <NumberField label={t('needBy')} value={Math.round(r.due)} min={1} max={600} onChange={(v) => v && due(r.id, v)} />}
                   {!r.built && <NumberField label={t('quote')} unit={t('unitLakhs')} value={r.quote ?? null} step={0.1} max={2000} onChange={(v) => change(r.id, { quote: v || undefined }, true)} />}
                   <div className="col-span-2">

@@ -39,7 +39,7 @@ export function openSky(l: Daylight): { sh: Float32Array; bad: Uint8Array; open:
 }
 
 const FRAG = /* glsl */ `
-uniform vec3 uDir; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uLand; uniform float uClouds; uniform float uDisc; uniform float uTime; uniform float uStudio; uniform float uDim;
+uniform vec3 uDir; uniform vec3 uSun; uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uLand; uniform float uClouds; uniform float uDisc; uniform float uTime; uniform float uStudio; uniform float uDim; uniform float uRich;
 varying vec3 vDir;
 float hash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
 float noise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + vec2( 1, 1 ) ), f.x ), f.y ); }
@@ -62,6 +62,8 @@ void main() {
   c += uSun * uDisc * smoothstep( 0.99988, 0.99996, near );
   if ( d.y < 0.0 ) c = mix( c, uLand, smoothstep( 0.0, - 0.03, d.y ) );
   if ( uStudio > 0.0 ) c = mix( vec3( 0.88, 0.9, 0.87 ), vec3( 0.98, 1.0, 0.975 ), smoothstep( - 0.9, 0.5, d.y ) ) * uStudio;
+  // Only what people see gets a richer blue. The light that falls on the house stays as it is.
+  c = max( vec3( 0.0 ), mix( vec3( dot( c, vec3( 0.3, 0.6, 0.1 ) ) ), c, uRich ) );
   gl_FragColor = vec4( c * uDim, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -77,12 +79,13 @@ export class Sky {
   private copy: THREE.ShaderMaterial;
 
   constructor(r: THREE.WebGLRenderer) {
-    const u = () => ({ uDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Vector3() }, uZenith: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() }, uLand: { value: new THREE.Vector3() }, uClouds: { value: 0.9 }, uDisc: { value: 14 }, uTime: { value: 0 }, uStudio: { value: 0 }, uDim: { value: 1 } });
+    const u = () => ({ uDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Vector3() }, uZenith: { value: new THREE.Vector3() }, uHorizon: { value: new THREE.Vector3() }, uLand: { value: new THREE.Vector3() }, uClouds: { value: 0.9 }, uDisc: { value: 14 }, uTime: { value: 0 }, uStudio: { value: 0 }, uDim: { value: 1 }, uRich: { value: 1 } });
     const make = (depthTest: boolean) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u(), side: THREE.BackSide, depthWrite: false, depthTest });
     const g = new THREE.SphereGeometry(1, 48, 32);
     this.mesh = new THREE.Mesh(g, make(true));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
+    this.mesh.material.uniforms.uRich.value = 1.42;
     this.copy = make(false);
     this.copy.uniforms.uDisc.value = 0;
     this.side = new THREE.Scene();

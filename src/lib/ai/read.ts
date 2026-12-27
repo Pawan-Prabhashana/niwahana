@@ -19,9 +19,9 @@ const EN: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4,
 const SI: [string, number][] = [['දොළහ', 12], ['දොළොස්', 12], ['දහඅට', 18], ['පහළොව', 15], ['විස්ස', 20], ['විසි', 20], ['තිහ', 30], ['තිස්', 30], ['හතලිහ', 40], ['පනහ', 50], ['පනස්', 50], ['හැට', 60], ['හැත්තෑ', 70], ['අසූ', 80], ['අනූ', 90], ['හතර', 4], ['තුන', 3], ['තුන්', 3], ['දෙක', 2], ['දෙ', 2], ['පහ', 5], ['පස්', 5], ['හය', 6], ['හත', 7], ['අට', 8], ['නවය', 9], ['දහය', 10], ['දහ', 10], ['එක', 1]];
 const SI_NOT = /^(එකතු|එකට|එකම|පහළ|පහසු|පහත|හතරැස්|දෙන|දෙමා|දෙව|දෙයක්|දෙවන|තුන්වන|එකම|හයිය|දහස|දහදිය|පස්ස)/;
 const TA: [string, number][] = [['பதினெட்டு', 18], ['பதினைந்து', 15], ['பன்னிரண்டு', 12], ['பன்னிரெண்டு', 12], ['இருபத', 20], ['இருபது', 20], ['முப்பத', 30], ['முப்பது', 30], ['நாற்பது', 40], ['ஐம்பத', 50], ['அறுபத', 60], ['எழுபத', 70], ['எண்பத', 80], ['தொண்ணூற', 90], ['இரண்ட', 2], ['ரெண்ட', 2], ['இரு', 2], ['மூன்ற', 3], ['மூணு', 3], ['நான்க', 4], ['நாலு', 4], ['ஐந்த', 5], ['அஞ்சு', 5], ['ஆறு', 6], ['ஏழு', 7], ['எட்டு', 8], ['ஒன்பது', 9], ['பத்த', 10], ['பத்து', 10], ['ஒன்ற', 1], ['ஒரு', 1]];
-const TA_NOT = /^(இருக்|இருந்|இருப்|இருவ|ஒருவ|ஒருபோ|ஒருவேளை)/;
+const TA_NOT = /^(இருக்|இருட்|இருள்|இருந்|இருப்|இருவ|ஒருவ|ஒருபோ|ஒருவேளை)/;
 
-function digits(text: string): string {
+export function digits(text: string): string {
   let t = text.normalize('NFC').replace(/\b(rs|lkr)\.(?=\s*\d)/gi, '$1 ').replace(/(රු|ரூ)\.(?=\s*\d)/g, '$1 ').replace(/[\u0BE6-\u0BEF]/g, (c) => String(c.charCodeAt(0) - 0x0be6)).replace(/(\d)[, ](?=\d{3}(?!\d)|\d{2},\d{3})/g, '$1');
   t = t.replace(/\bone and a half\b|\b1 and a half\b/gi, '1.5').replace(/\btwo and a half\b/gi, '2.5').replace(/\bhalf a million\b/gi, '0.5 million').replace(/\ba (year|month)\b(?=.{0,14}(time|from now|half))/gi, '1 $1').replace(/\ba couple of\b/gi, '2');
   t = t.replace(/එක\s*හමාරක?|එකහමාර/g, '1.5 ').replace(/දෙක\s*හමාරක?|දෙකහමාර/g, '2.5 ').replace(/ஒன்றரை/g, '1.5 ').replace(/இரண்டரை/g, '2.5 ');
@@ -56,7 +56,7 @@ interface Found {
   value: number;
 }
 
-function money(t: string): Found[] {
+export function money(t: string): Found[] {
   const out: Found[] = [];
   const take = (re: RegExp, f: (m: RegExpExecArray) => number | null) => {
     for (let m = re.exec(t); m; m = re.exec(t)) {
@@ -74,7 +74,7 @@ function money(t: string): Found[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
-function spans(t: string, today: Date): Found[] {
+export function spans(t: string, today: Date): Found[] {
   const out: Found[] = [];
   const add = (at: number, end: number, value: number) => !out.some((o) => at < o.end && o.at < end) && value >= 0 && out.push({ at, end, value });
   for (const [u, k] of [[YEAR, 12], [MONTH, 1]] as const) {
@@ -105,7 +105,7 @@ interface Seen {
   count: number;
 }
 
-function roomsIn(t: string): Seen[] {
+export function roomsIn(t: string): Seen[] {
   const out: Seen[] = [];
   for (const [kind, re] of ROOMS)
     for (const m of t.matchAll(re)) {
@@ -127,7 +127,7 @@ const MOVE = /mov(?:e|ing) in|live (?:in it|there)|settle|start living|පදි
 const BUILT = /already (?:built|have|has|finished|there)|have (?:built|finished)|is (?:built|finished|done)|හදලා (?:තියෙනවා|ඉවරයි|තිබෙනවා)|දැනටමත්|දැනට .{0,20}(?:තියෙනවා|හදලා)|ஏற்கனவே|கட்டி(?:விட்டோம்|யிருக்கிறோம்|முடித்துவிட்டோம்|யுள்ளோம்)/iu;
 
 /** Splits into small clauses, without cutting numbers such as 1,500 or 0.9. */
-const clauses = (t: string) => t.split(/[.!?;\n]+(?=\s|$)|,(?!\d)|\s(?:and then|and|but|then|then,|also)\s|\s(?:සහ|හා|ඊට පස්සේ|ඒත්|නමුත්|පස්සේ)\s|\s(?:மற்றும்|பிறகு|ஆனால்|பின்னர்)\s/iu).map((s) => s.trim()).filter(Boolean);
+export const clauses = (t: string) => t.split(/[.!?;\n]+(?=\s|$)|,(?!\d)|\s(?:and then|and|but|then|then,|also)\s|\s(?:සහ|හා|ඊට පස්සේ|ඒත්|නමුත්|පස්සේ)\s|\s(?:மற்றும்|பிறகு|ஆனால்|பின்னர்)\s/iu).map((s) => s.trim()).filter(Boolean);
 
 export function readStory(text: string, today = new Date()): Story {
   const t = digits(text);
@@ -219,8 +219,8 @@ const LESS = /\bless\b|lower|lost|short|reduc|decreas|cut|drop|fewer|අඩු[\
 const MORE = /\bmore\b|extra|increas|higher|another|additional|got a|bonus|වැඩි[\p{L}\p{M}]*|වැඩිපුර|තව|අමතර|அதிக[\p{L}\p{M}]*|கூடுத[\p{L}\p{M}]*|மேலும்|இன்னும்/iu;
 const EARLIER = /earlier|sooner|before that|ඉක්මනින්|කලින්|முன்ன[\p{L}\p{M}]*|முன்பு|முன்கூட்டி/iu;
 const LATER = /later|delay|postpone|wait|පරක්කු|පස්සට|කල් ?දා|පසුව|தாமத[\p{L}\p{M}]*|தள்ளி/iu;
-const REMOVE = /don'?t need|do not need|remove|cancel|without|no longer|skip|leave out|එපා|අවශ්‍ය නෑ|අවශ්‍ය නැහැ|ඕනෙ නෑ|ඕන නෑ|வேண்டாம்|தேவையில்லை|நீக்க[\p{L}\p{M}]*/iu;
-const ARRIVE = /(?:mother|father|parents?|grand\w+|brother|sister|aunt|uncle|baby|child|son|daughter|in-?laws?)\b.{0,40}(?:mov|com|liv|join|born|expect|stay)|(?:having|expecting) (?:a|another) (?:baby|child)|(?:අම්මා|තාත්තා|ආච්චි|සීයා|දෙමාපිය|නංගි|මල්ලි|අක්කා|අයියා|නැන්දා|මාමා|දරුව|බබෙක්|ළමය)[\p{L}\p{M}\s\d\u200d]{0,40}(?:එනවා|එන්න|ලැබෙන|ඉන්න|පදිංචි)|(?:அம்மா|அப்பா|பாட்டி|தாத்தா|பெற்றோர்|குழந்தை|தம்பி|தங்கை|அக்கா|அண்ணா)[\p{L}\p{M}\s\d]{0,40}(?:வர|வருகிற|பிறக்க|தங்க|வசிக்க|குடி)/iu;
+export const REMOVE = /don'?t need|do not need|remove|cancel|without|no longer|skip|leave out|එපා|අවශ්‍ය නෑ|අවශ්‍ය නැහැ|ඕනෙ නෑ|ඕන නෑ|வேண்டாம்|தேவையில்லை|நீக்க[\p{L}\p{M}]*/iu;
+export const ARRIVE = /(?:mother|father|parents?|grand\w+|brother|sister|aunt|uncle|baby|child|son|daughter|in-?laws?)\b.{0,40}(?:mov|com|liv|join|born|expect|stay)|(?:having|expecting) (?:a|another) (?:baby|child)|(?:අම්මා|තාත්තා|ආච්චි|සීයා|දෙමාපිය|නංගි|මල්ලි|අක්කා|අයියා|නැන්දා|මාමා|දරුව|බබෙක්|ළමය)[\p{L}\p{M}\s\d\u200d]{0,40}(?:එනවා|එන්න|ලැබෙන|ඉන්න|පදිංචි)|(?:அம்மா|அப்பா|பாட்டி|தாத்தா|பெற்றோர்|குழந்தை|தம்பி|தங்கை|அக்கா|அண்ணா)[\p{L}\p{M}\s\d]{0,40}(?:வர|வருகிற|பிறக்க|தங்க|வசிக்க|குடி)/iu;
 
 export interface PartInfo {
   id: string;

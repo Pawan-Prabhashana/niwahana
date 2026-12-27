@@ -6,6 +6,7 @@ import { sampleProject } from '@/lib/house/sample';
 import type { Project } from '@/lib/house/types';
 import { GROUND, Walker } from '@/lib/house/walk';
 import { HouseMaker } from '@/lib/three/house';
+import { Materials } from '@/lib/three/materials';
 import { Kit } from '@/lib/three/kit';
 
 const wish = (kind: string, due: number, floor = 0) => ({ kind, due, floor }) as never;
@@ -19,7 +20,7 @@ const draw = (p: Project, stage: number, walk: boolean) => {
   const b = build(p);
   const stageOf = Object.fromEntries([...p.rooms.map((r) => [r.id, r.floor ? 2 : r.due > 24 ? 1 : 0]), ['slab', 2]]);
   const here = (id: string) => stageOf[id] <= stage;
-  const kit = new Kit({} as never, 1);
+  const kit = new Kit(new Materials(1, () => {}), 1);
   const maker = new HouseMaker(kit, { project: p, building: b, stage, stageOf, early: ['foundation'], highlight: true, roof: true, walk });
   const front = tourPath(p.rooms.filter((r) => here(r.id)), b)[0];
   maker.make(front);

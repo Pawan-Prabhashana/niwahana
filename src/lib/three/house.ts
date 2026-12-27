@@ -5,6 +5,7 @@ import { type Project, type Room, SLAB_ID } from '../house/types';
 import { GROUND, type Solid } from '../house/walk';
 import { dress, fan } from './dress';
 import { drawFurniture, Pen } from './furniture';
+import { extras } from './extras';
 import { dice, palm } from './garden';
 import { cylinder, type Face, type Kit, rounded } from './kit';
 import type { Lamp } from './light/bake';
@@ -46,6 +47,8 @@ export class HouseMaker {
   private rooms: Room[];
   private slabHere: boolean;
   private sheets = new Map<string, number>();
+  /** Garden places that a tree or a shrub uses. */
+  private taken: Rect[] = [];
 
   constructor(private kit: Kit, private s: HouseInput) {
     this.p = s.project;
@@ -77,6 +80,7 @@ export class HouseMaker {
     if (this.s.roof || this.s.walk) this.roofs();
     if (this.s.roof || this.s.walk) for (const r of this.rooms) this.ceiling(r);
     for (const r of this.rooms) this.furnish(r);
+    extras({ kit: this.kit, p: this.p, b: this.b, rooms: this.rooms, slabHere: this.slabHere, front, here: (id) => this.here(id), layer: this.layer, X: this.X, Z: this.Z, place: (...q) => this.place(...q), solids: this.solids, lamps: this.lamps, taken: this.taken });
     if (!this.s.walk) this.future();
   }
 
@@ -105,16 +109,19 @@ export class HouseMaker {
     for (const [fx, fy] of [[0.05, 0.95], [0.13, 0.955], [0.22, 0.95], [0.72, 0.955], [0.8, 0.95], [0.88, 0.955], [0.955, 0.72], [0.955, 0.62], [0.045, 0.42], [0.045, 0.3], [0.55, 0.04], [0.63, 0.045]]) {
       const [x, y] = [fx * w, fy * d];
       if (!free(x, y, 0.4) || (front && Math.abs(x - front.x) < 1.5 && y > d / 2)) continue;
+      this.taken.push({ x: x - 0.35, y: y - 0.35, w: 0.7, d: 0.7 });
       this.place('bush', x, y, GROUND - 0.03, rnd() * 6, 0.75 + rnd() * 0.4, 'out');
     }
     const spots = [[1.4, 1.5], [w - 1.5, 1.4], [w - 1.4, d - 1.7], [1.4, d - 1.7]].filter(([x, y]) => free(x, y, 0.7) && !(front && Math.abs(x - front.x) < 1.6 && y > d / 2));
     if (spots[0]) {
       const [x, y] = spots[0];
+      this.taken.push({ x: x - 0.3, y: y - 0.3, w: 0.6, d: 0.6 });
       palm(this.kit, this.X(x), GROUND - 0.05, this.Z(y), 5.6, 31, 'out');
       this.solids.push({ x: x - 0.15, y: y - 0.15, w: 0.3, d: 0.3, z0: GROUND, z1: 3 });
     }
     if (spots[1]) {
       const [x, y] = spots[1];
+      this.taken.push({ x: x - 0.4, y: y - 0.4, w: 0.8, d: 0.8 });
       this.place('tree-a', x, y, GROUND - 0.05, 1.3, 5.2, 'out');
       this.solids.push({ x: x - 0.15, y: y - 0.15, w: 0.3, d: 0.3, z0: GROUND, z1: 3 });
     }
@@ -141,7 +148,7 @@ export class HouseMaker {
   private floor(r: Room) {
     const t = WALL.outer / 2;
     const layer = this.layer(r.id);
-    const k: Look = r.kind === 'bathroom' ? 'terrazzo' : isOpen(r.kind) || this.p.finish === 'basic' ? 'cement' : 'porcelain';
+    const k: Look = r.kind === 'bathroom' ? 'terrazzo' : isOpen(r.kind) || (this.p.finish === 'basic' && this.p.style?.floor !== 'red') ? 'cement' : 'porcelain';
     const flat = (z: number) => this.kit.quad(k, [[this.X(r.x), z, this.Z(r.y + r.d)], [this.X(r.x + r.w), z, this.Z(r.y + r.d)], [this.X(r.x + r.w), z, this.Z(r.y)], [this.X(r.x), z, this.Z(r.y)]], { size: 0.09, layer });
     if (r.floor === 1) return flat(FLOOR_1 + 0.02);
     const ready = this.s.early.includes('foundation') && underSlab(this.p, r.id);
@@ -253,9 +260,9 @@ export class HouseMaker {
       const q: [V3, V3, V3, V3] = [at(u0, v, 1), at(u1, v, 1), at(u1, v, -1), at(u0, v, -1)];
       up !== flip ? edge(...q) : edge(q[1], q[0], q[3], q[2]);
     };
-    const jamb = (u: number, lo: number, hi: number, dir: number) => {
+    const jamb = (u: number, lo: number, hi: number, dir: number, k?: Look) => {
       const q: [V3, V3, V3, V3] = [at(u, lo, -1), at(u, lo, 1), at(u, hi, 1), at(u, hi, -1)];
-      dir < 0 !== flip ? edge(...q) : edge(q[1], q[0], q[3], q[2]);
+      dir < 0 !== flip ? edge(...q, k) : edge(q[1], q[0], q[3], q[2], k);
     };
     for (const { o, s, e } of list) {
       jamb(s, z0 + o.sill, z0 + o.head, 1);
@@ -264,8 +271,10 @@ export class HouseMaker {
       if (o.sill > 0) across(z0 + o.sill, s, e, true);
       this.opening(w, o, t, z0, layer, isNew);
     }
-    jamb(from, z0 - 0.05, topAt(from), -1);
-    jamb(to, z0 - 0.05, topAt(to), 1);
+    // The ends show as a hair line at the corners of the house, so they have the colour of the side that is seen.
+    const tip: Look = isNew ? 'new' : outside ? 'outer' : 'reveal';
+    jamb(from, z0 - 0.05, topAt(from), -1, tip);
+    jamb(to, z0 - 0.05, topAt(to), 1, tip);
     if (!capped && !this.s.roof && !this.s.walk) {
       const cuts = [from, ...bends.filter((q) => q > from + 0.01 && q < to - 0.01).sort((a, c) => a - c), to];
       for (let i = 0; i + 1 < cuts.length; i++) {
@@ -394,6 +403,16 @@ export class HouseMaker {
     for (const r of b.slab) {
       const e = edge(r);
       this.box({ top: k, front: k, back: k, left: k, right: k, bottom: 'ceiling' }, r.x - e.l, r.y - e.u, WALL.height, r.w + e.l + e.r, r.d + e.u + e.d, WALL.slab, { size: 0.16, layer });
+    }
+    // Under the walls of upstairs rooms only a narrow edge of the slab shows. It takes its light from the open air, not from below the wall.
+    for (const r of this.rooms.filter((q) => q.floor === 1)) {
+      const e = edge(r);
+      const [x0, x1, z0, z1] = [this.X(r.x - e.l), this.X(r.x + r.w + e.r), this.Z(r.y - e.u), this.Z(r.y + r.d + e.d)];
+      const strip = (ax: number, az: number, bx: number, bz: number) => this.kit.quad(k, [[ax, FLOOR_1 + 0.003, bz], [bx, FLOOR_1 + 0.003, bz], [bx, FLOOR_1 + 0.003, az], [ax, FLOOR_1 + 0.003, az]], { size: 0, zone: 'out', layer });
+      if (e.l) strip(x0, z0, x0 + 0.06, z1);
+      if (e.r) strip(x1 - 0.06, z0, x1, z1);
+      if (e.u) strip(x0, z0, x1, z0 + 0.06);
+      if (e.d) strip(x0, z1 - 0.06, x1, z1);
     }
     const s = b.stairs;
     /** One straight metal bar between two points, in plan metres and height. */

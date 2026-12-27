@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
-import '@fontsource-variable/bricolage-grotesque';
-import '@fontsource-variable/hanken-grotesk';
-import '@fontsource-variable/noto-sans-sinhala';
+import '@fontsource/poppins/latin-400.css';
+import '@fontsource/poppins/latin-500.css';
+import '@fontsource/poppins/latin-600.css';
+import '@fontsource/poppins/latin-700.css';
 import '@fontsource-variable/noto-sans-tamil';
+import './fonts.css';
 import './globals.css';
 import { Header } from '@/components/Header';
 import { type Lang, LANGS } from '@/lib/ai/schema';

@@ -1,5 +1,6 @@
 import type { PlanResult } from '../planner/engine';
 import { area, type Building, boundsOf, existsAt, isOpen, overlap, underSlab, windowNeed } from './geometry';
+import { gaps } from './tidy';
 import { type Project, type Room, SLAB_ID } from './types';
 
 /**
@@ -44,12 +45,14 @@ export function liveable(p: Project, b: Building, stage: number, stageOf: Record
 
 export type FlagId =
   | 'smallRoom' | 'narrowRoom' | 'lowWindow' | 'coverage' | 'rear' | 'outsidePlot' | 'wideSpan' | 'slabSupport' | 'upperOutside'
-  | 'slabUnprepared' | 'slabOverHome' | 'ownDoor' | 'throughBedroom' | 'stairsFit' | 'septic' | 'soil' | 'farDrain';
+  | 'slabUnprepared' | 'slabOverHome' | 'ownDoor' | 'throughBedroom' | 'stairsFit' | 'septic' | 'soil' | 'farDrain' | 'gap';
 export interface Flag {
   id: FlagId;
   level: 'fix' | 'ask';
   who: 'family' | 'engineer' | 'council' | 'plumber';
   room?: string;
+  /** The second room, when two are involved. */
+  other?: string;
   have?: number;
   need?: number;
   /** Stage this matters in, or undefined for the whole house. */
@@ -74,6 +77,7 @@ export function flags(p: Project, b: Building, plan: PlanResult | null): Flag[] 
     const from = p.rooms.find((q) => q.id === b.parent[r.id]);
     if (from?.kind === 'bedroom' && r.kind !== 'bathroom' && r.kind !== 'store') out.push({ id: 'throughBedroom', level: 'ask', who: 'family', room: r.id });
   }
+  for (const g of gaps(p.rooms)) out.push({ id: 'gap', level: 'fix', who: 'family', room: g.a, other: g.b, have: g.wide });
   const ground = p.rooms.filter((r) => r.floor === 0);
   const used = ground.reduce((s, r) => s + area(r), 0);
   const plot = p.plot.w * p.plot.d;

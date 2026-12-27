@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type BakeQuad, pack, type Packed, type Sheet, shine, SIDES } from './light/bake';
-import { albedoOf, type Look, type Materials } from './materials';
+import type { Look, Materials } from './materials';
 
 type V3 = [number, number, number];
 
@@ -65,6 +65,8 @@ export class Kit {
     return b;
   }
 
+  albedo = (k: Look) => this.mats.albedo(k);
+
   /** One rectangle of light for many quads in the same plane. */
   sheet(c: [V3, V3, V3, V3], size: number): number {
     return this.sheets.push({ p: c.flat(), size: size * this.fine }) - 1;
@@ -105,7 +107,7 @@ export class Kit {
       k.quad.push(on);
     });
     k.idx.push(at, at + 1, at + 2, at, at + 2, at + 3);
-    if (chart) this.quads.push({ p: c.flat(), albedo: albedoOf(look), sheet: on, st });
+    if (chart) this.quads.push({ p: c.flat(), albedo: this.mats.albedo(look), sheet: on, st });
     else k.runs.push({ from: at, to: at + 4, zone: o.zone ?? 'auto' });
   }
 

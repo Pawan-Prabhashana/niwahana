@@ -165,9 +165,9 @@ function doorTree(rooms: Room[], walls: Wall[], stageOf?: Record<string, number>
 }
 
 /** Largest free gap in a wall that still leaves solid corners. */
-function freeGap(w: Wall, width: number, margin = 0.25, hidden: [number, number] | null = null): number | null {
+function freeGap(w: Wall, width: number, margin = 0.25, hidden: [number, number][] = []): number | null {
   const len = wallLength(w);
-  const used = [...w.openings.map((o) => [o.at - o.width / 2 - margin, o.at + o.width / 2 + margin]), ...(hidden ? [[hidden[0] - 0.1, hidden[1] + 0.1]] : [])].sort((a, b) => a[0] - b[0]);
+  const used = [...w.openings.map((o) => [o.at - o.width / 2 - margin, o.at + o.width / 2 + margin]), ...hidden.map((h) => [h[0] - 0.1, h[1] + 0.1])].sort((a, b) => a[0] - b[0]);
   let pos = margin;
   let best: [number, number] | null = null;
   for (const [s, e] of [...used, [len - margin, len]]) {
@@ -223,6 +223,24 @@ function hiddenBy(s: Stairs | null, w: Wall): [number, number] | null {
   const from = Math.max(w.from, s.up === 'rear' ? s.y : s.y + 1.1) - w.from;
   const to = Math.min(w.to, s.up === 'rear' ? s.y + s.d - 1.1 : s.y + s.d) - w.from;
   return to - from > 0.05 ? [from, to] : null;
+}
+
+/** How much open ground a window needs in front of it. A small high window for air manages with less. */
+export const AIR = { window: 1.5, vent: 0.75 };
+
+/** The parts of an outside wall that look at another room a short way off, now or in a later stage, measured along the wall. */
+export function facedBy(w: Wall, room: string, rooms: Room[], far: number): [number, number][] {
+  const out = w.a === room ? 1 : -1;
+  const near = w.line + (out > 0 ? 0.03 : -far);
+  const list: [number, number][] = [];
+  for (const o of rooms) {
+    if (o.id === room || o.floor !== w.floor || isOpen(o.kind)) continue;
+    const [lo, hi, from, to] = w.dir === 'h' ? [o.y, o.y + o.d, o.x, o.x + o.w] : [o.x, o.x + o.w, o.y, o.y + o.d];
+    if (Math.min(hi, near + far - 0.03) - Math.max(lo, near) < 0.01) continue;
+    const [a, b] = [Math.max(w.from, from) - w.from, Math.min(w.to, to) - w.from];
+    if (b - a > 0.02) list.push([a, b]);
+  }
+  return list;
 }
 
 /** Tries every place beside the terrace and keeps the one that takes the least daylight from the rooms. */
@@ -288,9 +306,10 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
   const parent = doorTree(rooms, walls, stageOf);
   const kindOf = (id?: string) => (id ? byId.get(id)?.kind : undefined);
   const solidSides = (w: Wall) => [w.a, w.b].filter((id) => id && !isOpen(kindOf(id)!)) as string[];
+  const stairsOn = (w: Wall): [number, number][] => { const h = hiddenBy(stairs, w); return h ? [h] : []; };
   const door = (w: Wall, room: string, role: Opening['role'], at?: number, width = DOOR.w) => {
     const len = wallLength(w);
-    const pos = at ?? freeGap(w, width, 0.15, role === 'inside' ? null : hiddenBy(stairs, w)) ?? len / 2;
+    const pos = at ?? freeGap(w, width, 0.15, role === 'inside' ? [] : stairsOn(w)) ?? len / 2;
     w.openings.push({ kind: 'door', at: Math.min(len - width / 2 - 0.1, Math.max(width / 2 + 0.1, pos)), width: Math.min(width, len - 0.2), sill: 0, head: DOOR.h, room, role });
   };
   // Doors between rooms go near a corner, which keeps the longest wall free for furniture.
@@ -332,7 +351,7 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
     const w = walls.filter((q) => q.floor === 0 && (q.a === r.id || q.b === r.id) && isOuter(q) && !hiddenBy(stairs, q) && wallLength(q) >= 2.2).sort((a, b) => (a.dir === 'h' && a.b === r.id ? -1 : 1) - (b.dir === 'h' && b.b === r.id ? -1 : 1))[0];
     if (w && parent[r.id] !== null) door(w, r.id, 'outside', 0.75);
   }
-  // Windows only go in walls that stay outside walls, and never behind the stairs, so nothing built later blocks one.
+  // Windows only go in walls that stay outside walls, with open air in front, and never behind the stairs, so nothing built later blocks one.
   for (const r of rooms) {
     if (isOpen(r.kind)) continue;
     const small = r.kind === 'bathroom' || r.kind === 'store';
@@ -340,13 +359,14 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
     const outer = walls.filter((w) => w.floor === r.floor && (w.a === r.id || w.b === r.id) && solidSides(w).length === 1).sort((a, b) => wallLength(b) - wallLength(a));
     const height = small ? 0.6 : 1.3;
     const sill = small ? 1.6 : 0.8;
+    const shut = new Map(outer.map((w) => [w, [...stairsOn(w), ...facedBy(w, r.id, rooms, small ? AIR.vent : AIR.window)]]));
     // The front of the house gets matching windows on both sides of the front door.
     const face = outer.find((w) => w.openings.some((o) => o.role === 'front'));
     if (face?.openings.length === 1 && face.openings[0].room === r.id) {
       const door = face.openings[0];
       const side = Math.min(door.at, wallLength(face) - door.at) - door.width / 2;
       const width = [1.5, 1.2, 0.9].find((q) => side >= q + 0.5);
-      if (width) for (const s of [-1, 1]) {
+      if (width && !shut.get(face)!.length) for (const s of [-1, 1]) {
         face.openings.push({ kind: 'window', at: door.at + (s * (side + door.width)) / 2, width, sill, head: sill + height, room: r.id });
         need -= width * height;
       }
@@ -357,13 +377,13 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
       for (const w of outer) {
         if (need <= enough) break;
         const widths = small ? [0.6] : [2.4, 2.1, 1.8, 1.5, 1.2, 0.9];
-        const fits = widths.filter((q) => freeGap(w, q, 0.25, hiddenBy(stairs, w)) !== null);
+        const fits = widths.filter((q) => freeGap(w, q, 0.25, shut.get(w)) !== null);
         // The smallest window that gives enough light, or the largest that fits. The front keeps windows of a modest size.
         const max = w.dir === 'h' && w.a === r.id && r.kind === 'living' ? 1.8 : 2.4;
         const good = fits.filter((q) => q <= max);
         const best = [...good].reverse().find((q) => q * height >= need - enough) ?? good[0];
         for (const width of best ? [best] : []) {
-          const at = freeGap(w, width, 0.25, hiddenBy(stairs, w));
+          const at = freeGap(w, width, 0.25, shut.get(w));
           if (at === null) continue;
           w.openings.push({ kind: 'window', at, width, sill, head: sill + height, room: r.id });
           need -= width * height;

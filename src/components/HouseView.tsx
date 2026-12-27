@@ -1,11 +1,13 @@
 'use client';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Box, Camera, DoorOpen, Home, LoaderCircle, Route, Settings2, Square, Sun, Tag, Trees } from 'lucide-react';
+import { Box, Camera, DoorOpen, Home, LoaderCircle, Play, Route, Settings2, Square, Sun, Tag, Trees } from 'lucide-react';
 import type { HouseScene, Quality, SceneState, ViewMode } from '@/lib/three/scene';
 import { type Building, roofHeight, underSlab, WALL } from '@/lib/house/geometry';
 import { SLAB_ID, type Project } from '@/lib/house/types';
 import { n1, partName, useT } from '@/lib/i18n';
 import { storage } from '@/lib/storage';
+import { useViewer } from '@/lib/store';
+import { aboutRoom, clock } from './studio/words';
 import { MiniMap } from './MiniMap';
 
 /** Stages guessed from the dates, so the house can still be shown when no plan fits. */
@@ -22,7 +24,7 @@ const savedQuality = (): Quality => {
   const q = storage.getItem('niwahana.quality') as Quality | null;
   return q && QUALITY.includes(q) ? q : 'auto';
 };
-const clock = (h: number) => `${Math.floor(h)}:${h % 1 ? '30' : '00'}`;
+const [DAWN, DUSK] = [6, 20];
 
 interface Props {
   project: Project;
@@ -46,19 +48,18 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [roof, setRoof] = useState(true);
-  const [names, setNames] = useState(false);
+  const { roof, names, hour, month, around, go, set } = useViewer();
+  const setHour = (h: number) => set({ hour: h });
+  const setMonth = (m: number) => set({ month: m });
+  /** The whole day passes by, one half hour after another, each with its own light. */
+  const [playing, setPlaying] = useState(false);
   const [open, setOpen] = useState<'sun' | 'more' | null>(null);
   const [quality, setQuality] = useState<Quality>('auto');
-  const [hour, setHour] = useState(10);
-  const [month, setMonth] = useState(0);
   const [mode, setMode] = useState<ViewMode>('orbit');
   const [room, setRoom] = useState<string | null>(null);
   const [floor, setFloor] = useState<0 | 1>(0);
   const [touch, setTouch] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** The stage colours matter most from above, so the neighbourhood starts hidden there and shown in a walk. */
-  const [around, setAround] = useState({ orbit: false, walk: true });
   /** The help text shows first, then a note about the neighbourhood, then nothing. */
   const [hint, setHint] = useState(0);
   const walkRef = useRef(onWalk);
@@ -144,6 +145,21 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walking, ready]);
 
+  // The assistant asked to go somewhere.
+  useEffect(() => {
+    if (!ready || !go) return;
+    if (go.room === 'tour') scene.current?.setMode('tour');
+    else scene.current?.goTo(go.room);
+    set({ go: null });
+  }, [go, ready, stage, set]);
+  useEffect(() => {
+    if (!playing) return;
+    if (hour >= DUSK) return setPlaying(false);
+    // The next half hour waits for the light of this one.
+    const i = setTimeout(() => !busy && set({ hour: hour + 0.5 }), 420);
+    return () => clearTimeout(i);
+  }, [playing, hour, busy, set]);
+
   const save = (blob: Blob | string, name: string) => {
     const a = document.createElement('a');
     a.href = typeof blob === 'string' ? blob : URL.createObjectURL(blob);
@@ -179,9 +195,9 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
             </div>
           )}
           <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2">
-            {!inWalk && <button type="button" className={chip} title={t('roofOn')} aria-pressed={roof} onClick={() => setRoof(!roof)}><Home size={18} aria-hidden /> <span className={tight}>{t('roofOn')}</span></button>}
-            {!inWalk && <button type="button" className={chip} title={t('names')} aria-pressed={names} onClick={() => setNames(!names)}><Tag size={17} aria-hidden /> <span className={tight}>{t('names')}</span></button>}
-            <button type="button" className={chip} title={t('around')} aria-pressed={lane} onClick={() => setAround({ ...around, [inWalk ? 'walk' : 'orbit']: !lane })}><Trees size={18} aria-hidden /> <span className={tight}>{t('around')}</span></button>
+            {!inWalk && <button type="button" className={chip} title={t('roofOn')} aria-pressed={roof} onClick={() => set({ roof: !roof })}><Home size={18} aria-hidden /> <span className={tight}>{t('roofOn')}</span></button>}
+            {!inWalk && <button type="button" className={chip} title={t('names')} aria-pressed={names} onClick={() => set({ names: !names })}><Tag size={17} aria-hidden /> <span className={tight}>{t('names')}</span></button>}
+            <button type="button" className={chip} title={t('around')} aria-pressed={lane} onClick={() => set({ around: { ...around, [inWalk ? 'walk' : 'orbit']: !lane } })}><Trees size={18} aria-hidden /> <span className={tight}>{t('around')}</span></button>
             <button type="button" className={chip} title={t(mode === 'tour' ? 'tourStop' : 'tour')} aria-pressed={mode === 'tour'} onClick={() => scene.current?.setMode(mode === 'tour' ? 'orbit' : 'tour')}>
               {mode === 'tour' ? <Square size={15} aria-hidden /> : <Route size={18} aria-hidden />} <span className={tight}>{t(mode === 'tour' ? 'tourStop' : 'tour')}</span>
             </button>
@@ -205,8 +221,9 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
                 <div className="flex gap-1 rounded-lg bg-page p-1">{([[8, 'morning'], [12, 'noon'], [18.5, 'evening']] as const).map(([h, k]) => <button key={k} type="button" className={part} aria-pressed={hour === h} onClick={() => setHour(h)}>{t(k)}</button>)}</div>
                 <label className="block">
                   <span className="label flex justify-between">{t('sunTime')} <span className="num font-normal">{clock(hour)}</span></span>
-                  <input type="range" className="range" min={6} max={20} step={0.5} value={hour} style={{ '--fill': `${((hour - 6) / 14) * 100}%` } as React.CSSProperties} aria-valuetext={clock(hour)} onChange={(e) => setHour(+e.target.value)} />
+                  <input type="range" className="range" min={DAWN} max={DUSK} step={0.5} value={hour} style={{ '--fill': `${((hour - 6) / 14) * 100}%` } as React.CSSProperties} aria-valuetext={clock(hour)} onChange={(e) => { setPlaying(false); setHour(+e.target.value); }} />
                 </label>
+                <button type="button" className="btn btn-line w-full" aria-pressed={playing} onClick={() => { if (!playing && hour >= DUSK - 0.5) setHour(DAWN); setPlaying(!playing); }}>{playing ? <Square size={15} aria-hidden /> : <Play size={17} aria-hidden />} {t(playing ? 'stopDay' : 'playDay')}</button>
                 <label className="block">
                   <span className="label">{t('sunMonth')}</span>
                   <select className="field" value={month} onChange={(e) => setMonth(+e.target.value)}>{MONTHS(lang).map((m, i) => <option key={m} value={i}>{m}</option>)}</select>
@@ -221,8 +238,8 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
               </div>
             )}
           </div>
-          {busy && <p role="status" className="glass pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 px-3 py-2 text-[0.9375rem] font-semibold @max-[64rem]:top-auto @max-[64rem]:bottom-4 @max-[44rem]:bottom-auto @max-[44rem]:left-3 @max-[44rem]:top-[7rem] @max-[44rem]:max-w-[60%] @max-[44rem]:translate-x-0 @max-[44rem]:text-sm"><LoaderCircle size={17} className="animate-spin text-blue" aria-hidden /> {t('lightBusy')}</p>}
-          {hint < 2 && !busy && <p className="glass pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[58%] px-4 py-2 text-center text-[0.9375rem] @max-[44rem]:inset-x-3 @max-[44rem]:bottom-auto @max-[44rem]:top-[7rem] @max-[44rem]:mx-0 @max-[44rem]:max-w-[62%] @max-[44rem]:px-3 @max-[44rem]:text-left @max-[44rem]:text-sm">{t(hint ? 'aroundNote' : touch ? 'walkHelpTouch' : 'walkHelp')}</p>}
+          {busy && !playing && <p role="status" className="glass pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 px-3 py-2 text-[0.9375rem] font-semibold @max-[64rem]:top-auto @max-[64rem]:bottom-4 @max-[44rem]:bottom-auto @max-[44rem]:left-3 @max-[44rem]:top-[7rem] @max-[44rem]:max-w-[60%] @max-[44rem]:translate-x-0 @max-[44rem]:text-sm"><LoaderCircle size={17} className="animate-spin text-blue" aria-hidden /> {t('lightBusy')}</p>}
+          {hint < 2 && !busy && mode !== 'tour' && <p className="glass pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[58%] px-4 py-2 text-center text-[0.9375rem] @max-[44rem]:inset-x-3 @max-[44rem]:bottom-auto @max-[44rem]:top-[7rem] @max-[44rem]:mx-0 @max-[44rem]:max-w-[62%] @max-[44rem]:px-3 @max-[44rem]:text-left @max-[44rem]:text-sm">{t(hint ? 'aroundNote' : touch ? 'walkHelpTouch' : 'walkHelp')}</p>}
           {!inWalk && (
             <div className="absolute bottom-3 right-3 flex gap-2">
               <button type="button" className={chip} title={t('picture')} aria-label={t('picture')} onClick={() => scene.current && save(scene.current.picture(), 'niwahana.jpg')}><Camera size={18} aria-hidden /></button>
@@ -238,6 +255,12 @@ export function HouseView({ project, building, stage, stageOf, early, walking = 
             <div className="absolute bottom-3 right-3 flex flex-col items-end gap-2 @max-[44rem]:static">
               <p className="rounded-lg bg-deep/90 px-3 py-1.5 text-[0.9375rem] font-semibold text-white @max-[44rem]:absolute @max-[44rem]:left-3 @max-[44rem]:top-[4.1rem] @max-[44rem]:max-w-[55%] @max-[44rem]:truncate @max-[44rem]:text-sm" aria-live="polite">{t('youAreIn', { room: room ? partName(t, project, room) : t('outside') })}</p>
               <MiniMap project={project} building={building} here={here.map((r) => r.id)} floor={floor} room={room} arrow={arrow} onGo={(id) => scene.current?.goTo(id)} />
+            </div>
+          )}
+          {mode === 'tour' && room && (
+            <div aria-live="polite" className="pop pointer-events-none absolute inset-x-3 bottom-4 mx-auto w-fit max-w-[min(30rem,calc(100%-15rem))] rounded-2xl bg-deep/90 px-5 py-3.5 text-white shadow-xl @max-[44rem]:max-w-none">
+              <p className="font-display text-lg font-bold">{partName(t, project, room)} <span className="num text-[0.9375rem] font-normal text-white/80">{n1((project.rooms.find((r) => r.id === room)?.w ?? 0) * (project.rooms.find((r) => r.id === room)?.d ?? 0))} m²</span></p>
+              <p className="mt-0.5 text-[0.9375rem] leading-snug text-white/90">{project.rooms.find((r) => r.id === room)?.built ? t('built') + '.' : t('tourStage', { n: (stageOf[room] ?? 0) + 1 })} {aboutRoom(t, project, room, 'light')} {aboutRoom(t, project, room, 'air')}</p>
             </div>
           )}
           {inWalk && touch && <Stick label={t('walkPad')} onMove={(x, y) => scene.current?.setStick(x, y)} />}

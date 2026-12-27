@@ -90,7 +90,7 @@ flowchart LR
 
 ```bash
 npm run typecheck
-npm test                      # planner, prices, layouts, light, walking, story reader, neural networks
+npm test                      # planner, prices, layouts, light, walking, assistant, improver, story reader, neural networks
 npm run eval:ai -- test       # reading accuracy in each language
 
 # Browser tests, with the site and database running:
@@ -142,5 +142,5 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) for Vercel with a hosted PostgreSQL databas
 - **Building Schedule of Rates**, Central Province Engineering Department, 2026 mid-year revision.
 - **Planning and Development Regulations 2021**, Urban Development Authority, Gazette Extraordinary 2235/54.
 - 3D materials and models from **Poly Haven** (CC0), trees from **ez-tree** by Daniel Greenheck (MIT). The full list is in [docs/3D.md](docs/3D.md).
-- Fonts: Bricolage Grotesque, Hanken Grotesk, Noto Sans Sinhala and Noto Sans Tamil, SIL Open Font License.
+- Fonts: Poppins, Abhaya Libre, Yaldevi and Noto Sans Tamil, SIL Open Font License.
 - Icons: Lucide, ISC License.

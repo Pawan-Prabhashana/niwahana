@@ -44,6 +44,15 @@ export interface Family {
   moveIn: number;
 }
 
+/** Colours and materials. They change how the house looks, not what the plan costs. */
+export interface Style {
+  walls: 'cream' | 'white' | 'sand' | 'sage' | 'sky' | 'rose' | 'terracotta' | 'grey';
+  roof: 'clay' | 'charcoal' | 'green' | 'silver';
+  floor: 'tile' | 'terrazzo' | 'red' | 'wood' | 'cement';
+  inside: 'white' | 'warm' | 'sage' | 'sky' | 'blush';
+  fabric: 'olive' | 'ochre' | 'indigo' | 'terracotta' | 'stone';
+}
+
 export interface Project {
   version: 1;
   title: string;
@@ -55,7 +64,15 @@ export interface Project {
   /** The proposal's sample family uses fixed test prices so its numbers can be repeated. */
   sample?: boolean;
   story?: string;
+  style?: Partial<Style>;
 }
 
+export const STYLES: { [K in keyof Style]: Style[K][] } = {
+  walls: ['cream', 'white', 'sand', 'sage', 'sky', 'rose', 'terracotta', 'grey'],
+  roof: ['clay', 'charcoal', 'green', 'silver'],
+  floor: ['tile', 'terrazzo', 'red', 'wood', 'cement'],
+  inside: ['white', 'warm', 'sage', 'sky', 'blush'],
+  fabric: ['olive', 'ochre', 'indigo', 'terracotta', 'stone'],
+};
 export const SLAB_ID = 'slab';
 export const partIds = (p: Project): string[] => [...p.rooms.map((r) => r.id), ...(p.slab ? [SLAB_ID] : [])];

@@ -30,8 +30,8 @@ export function Header({ user, accounts }: { user: { name: string } | null; acco
   return (
     <header className="no-print relative z-30 bg-navy text-white">
       <a href="#main" className="absolute left-2 top-2 z-50 -translate-y-20 bg-sun px-4 py-2 font-semibold text-ink focus:translate-y-0">{t('skip')}</a>
-      <div className="mx-auto flex min-h-16 max-w-[1600px] items-center gap-4 px-4 sm:px-5">
-        <Link href="/" className="flex items-center gap-2.5" aria-label="Niwahana නිවහන"><Mark /><span className="font-display text-xl font-bold leading-none tracking-tight">Niwahana<span lang="si" className="mt-1 block text-xs font-medium tracking-normal text-white/80">නිවහන</span></span></Link>
+      <div className="mx-auto flex min-h-16 max-w-[1600px] items-center gap-2 px-3 sm:gap-4 sm:px-5">
+        <Link href="/" className="flex items-center gap-2.5"><Mark /><span className="font-display text-xl font-bold leading-none tracking-tight">Niwahana<span lang="si" className="mt-1 block text-xs font-medium tracking-normal text-white/80">නිවහන</span></span></Link>
         <nav aria-label={t('menu')} className={`${open ? 'flex' : 'hidden'} absolute inset-x-0 top-full flex-col bg-navy p-3 shadow-lg max-lg:rounded-b-2xl lg:static lg:ml-4 lg:flex lg:flex-row lg:p-0 lg:shadow-none`}>
           {links.map((l) => <Link key={l.href} href={l.href} className={item} aria-current={path === l.href ? 'page' : undefined} onClick={() => setOpen(false)}>{l.name}</Link>)}
           {accounts && <span className="border-t border-white/20 lg:hidden">{user ? <button type="button" className={item} onClick={signOut}>{t('signOut')}</button> : <Link href="/login" className={item} onClick={() => setOpen(false)}>{t('signIn')}</Link>}</span>}

@@ -134,6 +134,9 @@ export function lawn(mats: Materials, spots: (x: number, z: number) => boolean, 
   return mesh;
 }
 
+/** Where the lane runs beside the land: its near edge and its width. */
+export const laneOf = (d: number) => ({ kerb: d / 2 + 1.5, wide: 5.2 });
+
 const WALLS = ['#f3e7cf', '#e9d9c0', '#dfe6e2', '#f0d8c2', '#e6e1d2', '#cfdde4', '#f2e3b8', '#ffffff'];
 const TILES = ['#ffffff', '#e0b8a4', '#c9a08f', '#f0d3c4'];
 
@@ -165,7 +168,7 @@ export function neighbourhood(kit: Kit, plot: { w: number; d: number }, gateX: n
     const m = at(x, ground, z, turn);
     const wall = pick(WALLS);
     const clay = rnd() < 0.7;
-    const roof: Look = clay ? 'roofFar' : 'zinc';
+    const roof: Look = clay ? 'roofFar' : 'zincFar';
     const tone = clay ? pick(TILES) : undefined;
     const h = 3 * floors;
     box('plinth', 0, 0, 0, w + 0.24, d + 0.24, 0.34, m);
@@ -188,7 +191,7 @@ export function neighbourhood(kit: Kit, plot: { w: number; d: number }, gateX: n
       shape('timber', s > 0 ? [u[1], u[0], u[2], u[2], u[3], u[5]] : u, m);
       box('white', 0, s * b, eave - 0.06, 2 * a, 0.03, 0.17, m);
     }
-    kit.add(clay ? 'roofFar' : 'zinc', cylinder(0.1, 0.1, 2 * a, 12).rotateZ(Math.PI / 2).translate(0, top + 0.06, 0), m, { zone, layer, tint: tone });
+    kit.add(clay ? 'roofFar' : 'zincFar', cylinder(0.1, 0.1, 2 * a, 12).rotateZ(Math.PI / 2).translate(0, top + 0.06, 0), m, { zone, layer, tint: tone });
     shape('paint', [[-w / 2, 0.3 + h, d / 2], [-w / 2, 0.3 + h + d * 0.2, 0], [-w / 2, 0.3 + h, -d / 2], [w / 2, 0.3 + h, -d / 2], [w / 2, 0.3 + h + d * 0.2, 0], [w / 2, 0.3 + h, d / 2]], m, wall);
     const window = (px: number, pz: number, y: number, along: boolean, s: number) => {
       const [bw, bd] = along ? [1.5, 0.14] : [0.14, 1.5];
@@ -243,8 +246,7 @@ export function neighbourhood(kit: Kit, plot: { w: number; d: number }, gateX: n
   };
 
   const [W, D] = [plot.w / 2, plot.d / 2];
-  const lane = 5.2;
-  const kerb = D + 1.5;
+  const { kerb, wide: lane } = laneOf(plot.d);
   const mid = kerb + lane / 2;
 
   // The family's own boundary wall and gate, just outside the land.
@@ -342,28 +344,6 @@ export function neighbourhood(kit: Kit, plot: { w: number; d: number }, gateX: n
     const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
     if (Math.abs(z - mid) < 7) continue;
     i % 5 === 0 ? coconut(x, z, between(9, 13)) : tree(x, z, between(1.9, 3.2));
-  }
-
-  // A parked three-wheeler.
-  const tuk = at(-W - 5, ground, kerb + 1, 0);
-  const panel = (p: [number, number][], z: number, th: number, k: Look) => {
-    const s = new THREE.Shape(p.map(([a, b]) => new THREE.Vector2(a, b)));
-    kit.add(k, new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 }).translate(0, 0, z), tuk, { zone });
-  };
-  for (const s of [-0.62, 0.58]) panel([[-1.05, 0.4], [-1.1, 0.95], [-0.35, 0.98], [-0.25, 0.62], [0.55, 0.6], [0.75, 0.35], [-0.7, 0.32]], s, 0.04, 'red');
-  panel([[-1.1, 1.0], [-1.05, 1.62], [-0.8, 1.74], [0.55, 1.74], [0.82, 1.62], [0.8, 1.56], [0.5, 1.66], [-0.78, 1.66], [-0.97, 1.56], [-1.03, 1.0]], -0.62, 1.24, 'black');
-  box('red', -0.95, 0, 0.42, 0.28, 1.2, 0.55, tuk, undefined, 0.05);
-  box('black', -0.55, 0, 0.62, 0.6, 1.08, 0.14, tuk, undefined, 0.05);
-  box('black', -0.82, 0, 0.75, 0.14, 1.08, 0.5, tuk, undefined, 0.05);
-  box('black', 0.28, 0, 0.62, 0.34, 0.6, 0.12, tuk, undefined, 0.04);
-  box('red', 0.92, 0, 0.42, 0.3, 0.9, 0.62, tuk, undefined, 0.09);
-  kit.add('glass', new THREE.PlaneGeometry(1.1, 0.66).rotateY(Math.PI / 2).rotateZ(0.22).translate(0.88, 1.33, 0), tuk, { zone });
-  for (const s of [-0.58, 0.58]) kit.add('black', new THREE.CylinderGeometry(0.02, 0.02, 0.72, 8).rotateZ(0.22).translate(0.88, 1.34, s), tuk, { zone });
-  kit.add('lamp', new THREE.SphereGeometry(0.075, 18, 14).scale(0.5, 1, 1).translate(1.07, 0.82, 0), tuk, { zone });
-  kit.add('red', new THREE.SphereGeometry(0.26, 22, 12, 0, 6.3, 0, 1.5).scale(1, 0.8, 0.5).translate(0.95, 0.27, 0), tuk, { zone });
-  for (const [x, z] of [[-0.68, -0.55], [-0.68, 0.55], [0.95, 0]]) {
-    kit.add('black', new THREE.TorusGeometry(0.16, 0.055, 14, 28).translate(x, 0.21, z), tuk, { zone });
-    kit.add('metal', cylinder(0.11, 0.11, 0.05, 20).rotateX(Math.PI / 2).translate(x, 0.21, z), tuk, { zone });
   }
 
   // Hills on the horizon, faded by the air.

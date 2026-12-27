@@ -77,3 +77,24 @@ This is why the site shows what was found on top of the picture and lets people 
 Quantities, such as the area of each wall, are measured from the 3D house. Rates come from the Central Province Building Schedule of Rates, 2026 mid-year revision. We add 16% to 26% for overheads and profit, as the schedule allows, and show a higher top value for small jobs. VAT is not included.
 
 For the sample house this gives Rs. 70.8 lakhs with standard finishes, against the 71 lakhs of test prices in our proposal. The two are not independent proof, and a quantity surveyor still needs to review them.
+
+## The assistant
+
+`src/lib/ai/command.ts` turns a typed or spoken sentence in English, Sinhala or Tamil into commands: go to a room, change the time of day, make a room bigger, move or swap rooms, change colours, look for better versions, or answer a question about the plan. It is a set of rules that runs on the device. `tests/unit/command.test.ts` holds more than 60 sentences.
+
+When the rules understand nothing and a language model is set up, the model is asked. It can only answer with the same commands, checked against a fixed format, and commands that name a room the house does not have are dropped. Answers about costs, dates, daylight and privacy always come from the plan itself, never from a language model. Asked whether a design is safe, the assistant always says that a civil engineer must decide.
+
+Speech is turned into text by the browser. Some browsers send the sound to their own service to do that.
+
+## Better versions of a design
+
+`src/lib/house/improve.ts` searches with simulated annealing. It starts from the family's own design, tries tens of thousands of changes in about 2.6 seconds, and keeps the ones with a higher score.
+
+| Score | How it is measured |
+|---|---|
+| Daylight | Average daylight factor of each room against BS 8206-2 (bedroom 1%, living room 1.5%, kitchen 2%) |
+| Breeze | Windows on two sides, or a window and a way through, less for glass that faces the afternoon sun |
+| Privacy | Bedroom and bathroom doors seen from the front door, bedroom windows on the road |
+| Cost | The same price schedule as the plan |
+
+Rules it never breaks: finished rooms stay, rooms keep at least nine tenths of their size, the house does not spread or move closer to the boundary, the front door faces the road, nobody walks through a room of a later stage, and the cost rises by at most 3%. The scores compare designs. They are simple planning measures and do not replace a professional.

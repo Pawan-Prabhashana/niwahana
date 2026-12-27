@@ -1,15 +1,22 @@
+import { type Goal, improve } from '../house/improve';
+import type { Project } from '../house/types';
 import { suggestLayouts, type LayoutRequest } from '../house/layout';
 import { candidates, evaluate, meetsDates, type PlannerProblem, priceMixes, search, smallestFixes } from './engine';
 
 export type WorkerRequest =
   | { id: number; type: 'plan'; problem: PlannerProblem }
-  | { id: number; type: 'layouts'; request: LayoutRequest; seed: number };
+  | { id: number; type: 'layouts'; request: LayoutRequest; seed: number }
+  | { id: number; type: 'improve'; project: Project; goal: Goal; seed: number };
 
 /** Does the slow work and posts each answer. It runs in a worker, or in the page when workers are blocked. */
 export function answer(q: WorkerRequest, post: (m: object) => void) {
   try {
     if (q.type === 'layouts') {
       post({ id: q.id, type: 'layouts', ideas: suggestLayouts(q.request, { milliseconds: 1600, seed: q.seed, tries: 20000 }) });
+      return;
+    }
+    if (q.type === 'improve') {
+      post({ id: q.id, type: 'improve', better: improve(q.project, q.goal, { seed: q.seed }) });
       return;
     }
     const list = candidates(q.problem);

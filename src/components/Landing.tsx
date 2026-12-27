@@ -8,6 +8,7 @@ import { n1, useT } from '@/lib/i18n';
 import { search } from '@/lib/planner/engine';
 import { DayEvening } from './DayEvening';
 import { Hero } from './Hero';
+import { Talk } from './Talk';
 
 /** The house at the top is the real sample plan, worked out by the real planner when the page opens. */
 export function Landing() {
@@ -49,7 +50,9 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-[1400px] px-5 py-20 lg:px-10">
+      <Talk />
+
+      <section className="border-t border-line"><div className="mx-auto w-full max-w-[1400px] px-5 py-20 lg:px-10">
         <h2 className="text-3xl sm:text-4xl">{t('navHow')}</h2>
         <ol className="mt-8 grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
           {([['how1', 'how1Text'], ['how2', 'how2Text'], ['how3', 'how3Text'], ['how4', 'how4Text']] as const).map(([h, p], i) => (
@@ -64,7 +67,7 @@ export function Landing() {
             </li>
           ))}
         </ol>
-      </section>
+      </div></section>
 
       <section className="border-y border-line bg-card"><div className="mx-auto grid w-full max-w-6xl gap-10 px-5 py-20 lg:grid-cols-[1.1fr_1fr] lg:items-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}

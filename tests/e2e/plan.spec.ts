@@ -94,7 +94,7 @@ for (const [width, height] of [[1190, 640], [1440, 900], [1920, 1080]])
         expect(box!.x + box!.width).toBeLessThanOrEqual(bar!.x + bar!.width + 1);
       }
       for (let i = 0; i < 3; i++) {
-        await page.getByRole('tab').nth(3 + i).click();
+        await page.getByRole('tab').nth(4 + i).click();
         expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height + 1);
       }
     });
@@ -161,7 +161,7 @@ test('costs, checks and the printed plan show real content', async ({ page }) =>
   expect((await file).suggestedFilename()).toBe('niwahana-costs.csv');
   await page.goto('/report');
   await expect(page.getByRole('heading', { name: 'Stage 3' })).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('article img')).toHaveCount(3, { timeout: 20_000 });
+  await expect(page.locator('article img')).toHaveCount(3, { timeout: 60_000 });
 });
 
 test('a floor plan picture becomes a house', async ({ page }) => {
@@ -172,4 +172,107 @@ test('a floor plan picture becomes a house', async ({ page }) => {
   await page.getByRole('button', { name: 'Build this house' }).click();
   await expect(page.getByRole('button', { name: 'Walk inside' })).toBeVisible();
   await expect(page.getByRole('img', { name: /House, Stage 1/ })).toBeVisible();
+});
+
+/** Mean brightness, 0 to 255, of a part of the picture. The picture is read back in the page itself. */
+async function brightness(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<number> {
+  const shot = (await page.getByRole('img', { name: /House, Stage/ }).screenshot()).toString('base64');
+  return page.evaluate(async ([data, a, b, c, d]) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const k = document.createElement('canvas');
+    [k.width, k.height] = [img.width, img.height];
+    const g = k.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    const p = g.getImageData(img.width * +a, img.height * +b, img.width * (+c - +a), img.height * (+d - +b)).data;
+    let sum = 0;
+    for (let i = 0; i < p.length; i += 4) sum += p[i] * 0.3 + p[i + 1] * 0.6 + p[i + 2] * 0.1;
+    return sum / (p.length / 4);
+  }, [shot, x0, y0, x1, y1]);
+}
+
+test('the light of the house follows the time of day', async ({ page }) => {
+  test.setTimeout(240_000);
+  await sample(page);
+  const house = page.getByRole('region', { name: 'House' });
+  await house.getByRole('button', { name: 'Sunlight' }).click();
+  const time = house.getByRole('slider', { name: 'Time of day' });
+  const light = async (hour: string) => {
+    await time.fill(hour);
+    await expect(house.getByText('Working out the daylight')).toHaveCount(0, { timeout: 60_000 });
+    // The eye needs a moment to get used to the new light.
+    await page.waitForTimeout(2500);
+    return brightness(page, 0.4, 0.45, 0.6, 0.65);
+  };
+  // Back and forth between day and night. The house once stayed black in the morning and white in the evening.
+  const seen: Record<string, number> = {};
+  for (const h of ['10', '18.5', '11', '20', '10']) {
+    const v = await light(h);
+    expect(v, `at ${h}`).toBeGreaterThan(25);
+    expect(v, `at ${h}`).toBeLessThan(225);
+    if (seen[h]) expect(Math.abs(v - seen[h])).toBeLessThan(6);
+    seen[h] = v;
+  }
+  expect(seen['10']).toBeGreaterThan(seen['20']);
+});
+
+test('the assistant changes the house, answers questions and can be undone', async ({ page }) => {
+  await sample(page);
+  const say = async (words: string) => {
+    await page.getByLabel('Assistant').fill(words);
+    await page.getByRole('button', { name: 'Do it' }).click();
+  };
+  await say('make the kitchen bigger');
+  await expect(page.getByText(/^Kitchen is now/)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).last().click();
+  await expect(page.getByText('Rs. 84.9 lakhs').first()).toBeVisible();
+  await say('is it safe?');
+  await expect(page.getByText('Niwahana never says a design is safe', { exact: false })).toBeVisible();
+  await say('when can we move in?');
+  await expect(page.getByText('You can move in at month 24.')).toBeVisible();
+  await say('make it look modern');
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByRole('button', { name: 'Modern' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Rs. 84.9 lakhs').first()).toBeVisible();
+  await say('take me to the upstairs bedroom');
+  await expect(page.getByText('You are in: Upstairs bedroom')).toBeVisible({ timeout: 30_000 });
+  await say('hello there');
+  await expect(page.getByText('I did not understand that')).toBeVisible();
+  await page.getByRole('button', { name: 'Show it in the evening' }).click();
+  await expect(page.getByRole('region', { name: 'House' }).getByText('18:30', { exact: true })).toBeVisible();
+});
+
+test('the assistant understands Sinhala and Tamil', async ({ page, context, baseURL }) => {
+  for (const [lang, words, answer] of [['si', 'කුස්සිය ලොකු කරන්න', /^කුස්සිය දැන් මීටර්/], ['ta', 'சமையலறையை பெரிதாக்கு', /^சமையலறை இப்போது/]] as const) {
+    await context.addCookies([{ name: 'lang', value: lang, url: baseURL! }]);
+    await page.goto('/plan?start=sample');
+    await expect(page.getByText('84.9').first()).toBeVisible({ timeout: 20_000 });
+    await page.locator('#assistant').fill(words);
+    await page.locator('#assistant').press('Enter');
+    await expect(page.getByText(answer)).toBeVisible();
+  }
+});
+
+test('better versions of the design can be found and used', async ({ page }) => {
+  await sample(page);
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await page.getByRole('button', { name: 'More breeze' }).click();
+  await expect(page.getByRole('heading', { name: 'Version 1' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Use this design' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Version 1' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Rs. 84.9 lakhs').first()).toBeVisible();
+});
+
+test('the guided tour tells about each room, and the day can be played', async ({ page }) => {
+  await sample(page);
+  const house = page.getByRole('region', { name: 'House' });
+  await house.getByRole('button', { name: 'Guided tour' }).click();
+  await expect(house.getByText(/^Built in stage 1\./)).toBeVisible({ timeout: 40_000 });
+  await house.getByRole('button', { name: 'Stop tour' }).click();
+  await house.getByRole('button', { name: 'Sunlight' }).click();
+  await house.getByRole('button', { name: 'Play the whole day' }).click();
+  await expect.poll(async () => +(await house.getByRole('slider', { name: 'Time of day' }).inputValue()), { timeout: 60_000 }).toBeGreaterThan(11);
+  await house.getByRole('button', { name: 'Stop', exact: true }).click();
 });

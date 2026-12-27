@@ -25,6 +25,7 @@ export function Report() {
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;left:-2000px;top:0;width:900px;height:620px';
     el.setAttribute('aria-hidden', 'true');
+    el.inert = true;
     document.body.append(el);
     let stop = () => {};
     void import('@/lib/three/scene').then(async ({ HouseScene }) => {

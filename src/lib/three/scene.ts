@@ -15,6 +15,7 @@ import { Materials } from './materials';
 import { Models } from './models';
 import { Post } from './post';
 import { daylight, openSky, Sky } from './sky';
+import { Traffic } from './traffic';
 
 export interface SceneState {
   project: Project;
@@ -96,6 +97,7 @@ export class HouseScene {
   private laneKey = '';
   /** Houses along the lane, and the poles with their wires. */
   private lots = new Map<string, THREE.Group>();
+  private traffic: Traffic | null = null;
   private laneTrees: THREE.Group | null = null;
   private lanePlants: ReturnType<typeof neighbourhood> = [];
   private grass: THREE.InstancedMesh | null = null;
@@ -108,6 +110,8 @@ export class HouseScene {
   private placed: Placed[] = [];
   private solids: Solid[] = [];
   private day: Daylight;
+  /** The moment that was asked for last. The picture shows `day` until its light is ready. */
+  private coming: Daylight;
   private far = openSky(daylight({ height: 50, bearing: 0 }, [0, 1, 0]));
   private light: { sh: Float32Array; bad: Uint8Array } | null = null;
   private worker: Worker | null = null;
@@ -175,7 +179,7 @@ export class HouseScene {
     this.mats.onReady = () => this.check();
     this.models = new Models(this.mats, () => this.plant());
     this.sky = new Sky(this.renderer);
-    this.day = daylight({ height: 50, bearing: 0 }, [0, 1, 0]);
+    this.day = this.coming = daylight({ height: 50, bearing: 0 }, [0, 1, 0]);
 
     this.floorShade = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16, color: '#2c3a45' }));
     this.floorShade.position.y = GROUND - 0.56;
@@ -272,6 +276,7 @@ export class HouseScene {
     this.orbit.dispose();
     this.clear(this.house);
     this.clear(this.later, true);
+    this.traffic?.dispose();
     this.clear(this.lane);
     this.grass?.geometry.dispose();
     (this.grass?.material as THREE.Material | undefined)?.dispose();
@@ -371,7 +376,11 @@ export class HouseScene {
     const plotChanged = !!old && (old.project.plot.w !== s.project.plot.w || old.project.plot.d !== s.project.plot.d);
     const grew = !!old && old.project === s.project && s.stage === old.stage + 1;
     this.state = s;
-    if (!old || old.hour !== s.hour || old.month !== s.month || old.around !== s.around || old.project.plot.road !== s.project.plot.road || plotChanged) this.shineSun();
+    const turned = !old || old.hour !== s.hour || old.month !== s.month || old.project.plot.road !== s.project.plot.road;
+    if (turned) this.coming = this.dayNow();
+    // With calculated light on screen, the sun and the sky wait for the light that belongs to them.
+    if (!this.light) this.shineSun(this.coming);
+    else if (old?.around !== s.around || plotChanged) this.shineSun(this.day);
     this.rebuild(grew);
     if (!old || plotChanged) this.frameHouse(true);
     if (this.mode === 'tour' && old?.stage !== s.stage) this.startTour();
@@ -531,8 +540,9 @@ export class HouseScene {
     const s = this.state!;
     const walk = this.mode !== 'orbit';
     const roof = s.roof || walk;
-    const { rooms, slab, plot, finish } = s.project;
-    const key = JSON.stringify([rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.d, r.floor, this.here(r.id), this.here(r.id, s.stage - 1)]), slab && [slab.over, slab.stairs, this.here(SLAB_ID), this.here(SLAB_ID, s.stage - 1)], plot.w, plot.d, finish, s.early, s.highlight, s.future, roof, walk, s.stage > 0, this.level]);
+    const { rooms, slab, plot, finish, style } = s.project;
+    this.mats.setStyle(style);
+    const key = JSON.stringify([rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.d, r.floor, this.here(r.id), this.here(r.id, s.stage - 1)]), slab && [slab.over, slab.stairs, this.here(SLAB_ID), this.here(SLAB_ID, s.stage - 1)], plot.w, plot.d, finish, style, s.early, s.highlight, s.future, roof, walk, s.stage > 0, this.level]);
     this.drawAround();
     if (key === this.houseKey) return this.askDay();
     this.houseKey = key;
@@ -551,6 +561,7 @@ export class HouseScene {
     this.mats.shared.uRooms.value.forEach((v, i) => {
       const r = rooms.filter((q) => this.here(q.id))[i];
       const m = 0.17;
+      this.mats.shared.uFloors.value[i] = r?.floor ? FLOOR_1 : 0;
       r ? v.set(this.X(r.x) - m, this.Z(r.y) - m, this.X(r.x + r.w) + m, this.Z(r.y + r.d) + m) : v.set(9999, 9999, -9999, -9999);
     });
     if (s.future && maker.later.children.length) this.later.add(...maker.later.children);
@@ -627,6 +638,8 @@ export class HouseScene {
       const gate = this.path()[0]?.x ?? plot.w / 2;
       const key = [plot.w, plot.d, gate].join();
       if (key !== this.laneKey) {
+        this.traffic?.dispose();
+        this.traffic = null;
         this.clear(this.lane);
         this.lane.clear();
         this.laneTrees = null;
@@ -644,6 +657,8 @@ export class HouseScene {
           }
           return g;
         });
+        this.traffic = new Traffic(this.mats, plot, GROUND);
+        this.lane.add(this.traffic.group);
         this.lightLane();
         this.plantLane();
         this.renderer.shadowMap.needsUpdate = true;
@@ -656,11 +671,16 @@ export class HouseScene {
 
   // ---------------------------------------------------------------- light
 
-  private shineSun() {
+  private dayNow(): Daylight {
     const s = this.state!;
     const sun = sunAt(s.month, s.hour);
     const [x, y, z] = sunVector(sun, s.project.plot.road);
-    this.day = daylight(sun, [x, z, y]);
+    return daylight(sun, [x, z, y]);
+  }
+  /** Sets the sun, the sky and the reflections. The calculated light of the same moment must always change together with them. */
+  private shineSun(day: Daylight) {
+    const s = this.state!;
+    this.day = day;
     const { dir, sun: c } = this.day;
     this.sun.position.set(dir[0] * 60, Math.max(0.03, dir[1]) * 60, dir[2] * 60);
     this.sun.color.setRGB(c[0], c[1], c[2]);
@@ -687,6 +707,7 @@ export class HouseScene {
 
   private lightLane() {
     this.laneKit?.shine(this.far.sh, this.far.bad);
+    this.traffic?.light(this.day, this.far.sh, this.far.bad, Math.max(0, 1 - (this.far.open * 1.1) / this.outside()) * 0.92);
     this.laneTrees?.children.forEach((o) => {
       const m = o as THREE.InstancedMesh;
       const n = m.geometry.attributes.normal;
@@ -704,44 +725,52 @@ export class HouseScene {
 
   private askDay() {
     const s = this.state!;
+    this.asked++;
     if (!this.worker || !this.question) return this.plain();
     const key = `${this.keyNow}|${s.hour}|${s.month}|${s.project.plot.road}`;
     const known = this.saved.get(key);
-    this.asked++;
     this.tellBusy(!known);
     if (known) {
       this.saved.delete(key);
       this.saved.set(key, known);
-      this.answered = this.asked;
+      this.answered = this.shown = this.asked;
+      this.shineSun(this.coming);
       return this.use(known, known.w, known.h);
     }
-    this.waiting.set(this.asked, key);
-    if (this.inWorker === this.keyNow) this.worker.postMessage({ type: 'day', id: this.asked, day: this.day } satisfies Ask);
+    this.waiting.set(this.asked, { key, house: this.keyNow, day: this.coming });
+    if (this.inWorker === this.keyNow) this.worker.postMessage({ type: 'day', id: this.asked, day: this.coming } satisfies Ask);
     else {
       this.inWorker = this.keyNow;
       // The old light belongs to the old walls.
       this.light = null;
       this.mats.shared.uLit.value = 0;
-      this.worker.postMessage({ ...this.question, id: this.asked, day: this.day } satisfies Ask);
+      this.shineSun(this.coming);
+      this.worker.postMessage({ ...this.question, id: this.asked, day: this.coming } satisfies Ask);
     }
   }
   private tellBusy(b: boolean) {
     if (b !== this.busy) this.onBusy?.((this.busy = b));
   }
-  private waiting = new Map<number, string>();
+  /** Open questions to the light calculation, with the moment of the day each one is about. */
+  private waiting = new Map<number, { key: string; house: string; day: Daylight }>();
+  private shown = 0;
 
   private heard(a: Answer) {
-    const key = this.waiting.get(a.id);
-    if (this.gone || a.id !== this.asked || !key || !this.kit?.packed) return;
+    const q = this.waiting.get(a.id);
+    // An answer about an earlier position of the sun is still welcome while the slider moves, but never one about other walls.
+    if (this.gone || !q || a.id < this.shown || q.house !== this.keyNow || !this.kit?.packed) return;
     const { width, height } = this.kit.packed;
+    this.shown = a.id;
+    if (q.day !== this.day) this.shineSun(q.day);
     this.use(a, width, height);
-    this.tellBusy(false);
+    const latest = a.id === this.asked;
+    if (latest) this.tellBusy(false);
     if (!a.done) return;
-    this.answered = a.id;
-    this.tellBusy(false);
-    this.waiting.clear();
-    this.saved.set(key, { ...a, w: width, h: height });
+    this.saved.set(q.key, { ...a, w: width, h: height });
     if (this.saved.size > 8) this.saved.delete(this.saved.keys().next().value!);
+    for (const id of [...this.waiting.keys()]) if (id <= a.id) this.waiting.delete(id);
+    if (!latest) return;
+    this.answered = a.id;
     this.check();
   }
 
@@ -788,6 +817,7 @@ export class HouseScene {
   private plain() {
     this.worker = null;
     this.tellBusy(false);
+    this.shineSun(this.coming);
     this.light = { sh: this.evenly(), bad: new Uint8Array((this.question?.probes.length ?? 0) / 3) };
     this.spread();
     this.answered = this.asked;
@@ -960,11 +990,13 @@ export class HouseScene {
     // An evening should still look like an evening.
     const open = (KEY / total) * (1 - 0.45 * this.day.lamps);
     const gain = Math.min(45, (total * 0.42) / around);
-    const want = open * (gain < 1 ? gain : Math.pow(gain, 0.82)) * (1 + 0.4 * Math.max(0, Math.min(1, (gain - 1) / 3)));
+    const want = open * (gain < 1 ? gain : Math.pow(gain, 0.92)) * (1 + 0.4 * Math.max(0, Math.min(1, (gain - 1) / 3)));
     const change = (want - this.exposure) * Math.min(1, speed);
     this.exposure += change;
     const dim = this.mode === 'orbit' ? 1 : Math.min(1, 2.1 / (this.exposure / open));
     this.mats.shared.uDim.value = this.sky.mesh.material.uniforms.uDim.value = dim;
+    // Seen from outside, a lit room is brought closer to the evening around it.
+    this.mats.shared.uIndoors.value = this.mode !== 'orbit' && this.roomNow ? 1 : 1 - 0.62 * this.day.lamps;
     const f = 1 / this.exposure;
     this.ring.material.color.setRGB(f, f, f * 0.96);
     for (const o of this.later.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setRGB(0.05 * f, 0.22 * f, 0.75 * f);
@@ -1060,6 +1092,11 @@ export class HouseScene {
       this.dirty = Math.max(1, this.dirty);
     }
     const moving = this.mode !== 'orbit';
+    // Life on the lane goes on while people look at the house, unless they asked for less movement or the device has no graphics chip.
+    if (this.traffic && s.around && !this.calm && !this.soft) {
+      this.traffic.move(Math.min(0.1, real));
+      this.dirty = Math.max(1, this.dirty);
+    }
     if (moving) {
       // On a slow device one frame covers a longer time, taken in short steps so nobody slips through a wall.
       if (!this.fly || this.fly.t > 0.75) for (let left = Math.min(0.3, real); left > 0.001 && this.mode !== 'orbit'; left -= 0.04) {

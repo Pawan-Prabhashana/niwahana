@@ -31,30 +31,40 @@ interface Speech extends EventTarget {
   stop(): void;
 }
 
-export function SpeakButton({ lang, onText }: { lang: Lang; onText: (t: string) => void }) {
-  const { t } = useT();
+/** Listens to the microphone. `onText` hears every version of the sentence, and is told when it is complete. */
+export function useSpeech(lang: Lang, onText: (t: string, end: boolean) => void, long = false) {
   const [can, setCan] = useState(false);
   const [on, setOn] = useState(false);
   const [bad, setBad] = useState(false);
   const ref = useRef<Speech | null>(null);
+  const heard = useRef(onText);
+  heard.current = onText;
   useEffect(() => setCan('webkitSpeechRecognition' in window || 'SpeechRecognition' in window), []);
   useEffect(() => () => ref.current?.stop(), []);
-  if (!can) return null;
   const toggle = () => {
     if (on) return ref.current?.stop();
     const w = window as unknown as Record<string, new () => Speech>;
     const s = new (w.SpeechRecognition ?? w.webkitSpeechRecognition)();
+    let words = '';
+    let failed = false;
     s.lang = { en: 'en-GB', si: 'si-LK', ta: 'ta-LK' }[lang];
     s.interimResults = true;
-    s.continuous = true;
-    s.onresult = (e) => onText(Array.from(e.results, (r) => r[0].transcript).join(' '));
-    s.onerror = () => { setBad(true); setOn(false); };
-    s.onend = () => setOn(false);
+    s.continuous = long;
+    s.onresult = (e) => heard.current((words = Array.from(e.results, (r) => r[0].transcript).join(' ')), false);
+    s.onerror = () => { failed = true; setBad(true); setOn(false); };
+    s.onend = () => { setOn(false); if (words && !failed) heard.current(words, true); };
     ref.current = s;
     setBad(false);
     setOn(true);
     s.start();
   };
+  return { can, on, bad, toggle };
+}
+
+export function SpeakButton({ lang, onText }: { lang: Lang; onText: (t: string) => void }) {
+  const { t } = useT();
+  const { can, on, bad, toggle } = useSpeech(lang, (s) => onText(s), true);
+  if (!can) return null;
   return (
     <>
       <button type="button" className="btn btn-line" aria-pressed={on} onClick={toggle}>{on ? <Square size={16} aria-hidden /> : <Mic size={18} aria-hidden />} {t(on ? 'speakStop' : 'speak')}</button>

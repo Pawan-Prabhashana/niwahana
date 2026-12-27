@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import type { Style } from '../house/types';
 
 /** Scanned surfaces from Poly Haven (CC0) and a few of our own, stored in public/house/t. */
 export type Look =
   | 'outer' | 'inner' | 'reveal' | 'ceiling' | 'panel' | 'plinth' | 'porcelain' | 'terrazzo' | 'cement' | 'glaze' | 'slab' | 'paving' | 'clay' | 'zinc' | 'zincBack' | 'timber' | 'door' | 'white' | 'cream'
-  | 'glass' | 'mirror' | 'metal' | 'brass' | 'iron' | 'steel' | 'granite' | 'marble' | 'ceramic' | 'oak' | 'walnut' | 'sofa' | 'cushionA' | 'cushionB' | 'sheet' | 'duvet' | 'throw' | 'curtain' | 'rug' | 'rugEdge' | 'screen' | 'black' | 'lamp' | 'grass' | 'soil' | 'asphalt' | 'kerb' | 'paint' | 'roofFar' | 'bark' | 'palm' | 'leafA' | 'leafB' | 'frond' | 'fruit' | 'new' | 'newDark' | 'red' | 'leafC' | 'hill' | 'pane' | 'blade' | 'artA' | 'artB' | 'artC';
+  | 'glass' | 'mirror' | 'metal' | 'brass' | 'iron' | 'steel' | 'granite' | 'marble' | 'ceramic' | 'oak' | 'walnut' | 'sofa' | 'cushionA' | 'cushionB' | 'sheet' | 'duvet' | 'throw' | 'curtain' | 'rug' | 'rugEdge' | 'screen' | 'black' | 'lamp' | 'grass' | 'soil' | 'asphalt' | 'kerb' | 'paint' | 'roofFar' | 'bark' | 'palm' | 'leafA' | 'leafB' | 'frond' | 'fruit' | 'new' | 'newDark' | 'red' | 'leafC' | 'hill' | 'pane' | 'blade' | 'artA' | 'artB' | 'artC' | 'zincFar' | 'gloss' | 'tail' | 'beam' | 'skin' | 'tank' | 'pot';
 
 interface Recipe {
   /** Picture set in public/house/t. */
@@ -11,6 +12,8 @@ interface Recipe {
   /** Metres that one picture covers. */
   size?: number;
   color?: string;
+  /** Used in place of `color` when a picture must change its own colour. */
+  tint?: [number, number, number];
   /** Average light given back, for the bounced light. */
   albedo: [number, number, number];
   rough?: number;
@@ -73,9 +76,9 @@ const RECIPES: Record<Look, Recipe> = {
   roofFar: { set: 'clay', size: 1.15, color: '#ffffff', albedo: [0.3, 0.12, 0.07], bump: 1.2, extra: { vertexColors: true } },
   bark: { set: 'bark', size: 1, albedo: [0.2, 0.16, 0.12], rough: 1, noRough: true },
   palm: { set: 'palm', size: 1, albedo: [0.28, 0.24, 0.18], bump: 1 },
-  leafA: { set: 'leafa', size: 0, albedo: [0.1, 0.18, 0.04], rough: 0.75, noRough: true, extra: { alphaTest: 0.45, side: THREE.DoubleSide } },
-  leafB: { set: 'leafb', size: 0, color: '#fffbe0', albedo: [0.08, 0.17, 0.05], rough: 0.7, noRough: true, extra: { alphaTest: 0.45, side: THREE.DoubleSide } },
-  frond: { set: 'frond', size: 0, albedo: [0.12, 0.2, 0.05], rough: 0.6, noRough: true, extra: { alphaTest: 0.35, side: THREE.DoubleSide } },
+  leafA: { set: 'leafa', size: 0, albedo: [0.1, 0.18, 0.04], rough: 0.92, noRough: true, extra: { alphaTest: 0.45, side: THREE.DoubleSide } },
+  leafB: { set: 'leafb', size: 0, color: '#fffbe0', albedo: [0.08, 0.17, 0.05], rough: 0.92, noRough: true, extra: { alphaTest: 0.45, side: THREE.DoubleSide } },
+  frond: { set: 'frond', size: 0, albedo: [0.12, 0.2, 0.05], rough: 0.95, noRough: true, extra: { alphaTest: 0.35, side: THREE.DoubleSide } },
   fruit: { color: '#c9822e', albedo: [0.4, 0.2, 0.05], rough: 0.5 },
   new: { set: 'plaster', size: 1.6, color: '#f6b130', albedo: [0.8, 0.42, 0.05], rough: 0.9, bump: 0.7 },
   newDark: { set: 'concrete', size: 2, color: '#f0a524', albedo: [0.7, 0.36, 0.05], rough: 0.95, bump: 0.6 },
@@ -86,9 +89,59 @@ const RECIPES: Record<Look, Recipe> = {
   artC: { set: 'artc', size: 0, albedo: [0.55, 0.5, 0.42], rough: 0.7, noRough: true },
   blade: { color: '#f3f1ea', albedo: [0.8, 0.79, 0.75], rough: 0.4, extra: { side: THREE.DoubleSide } },
   hill: { color: '#5d7f4d', albedo: [0.12, 0.2, 0.08], rough: 1 },
+  zincFar: { set: 'zinc', size: 1, albedo: [0.4, 0.42, 0.44], metal: 0.55, bump: 0.8 },
+  gloss: { color: '#ffffff', albedo: [0.4, 0.4, 0.4], rough: 0.32, extra: { vertexColors: true, clearcoat: 1, clearcoatRoughness: 0.06 } },
+  tail: { color: '#7d0f0c', albedo: [0.2, 0.02, 0.02], rough: 0.2, extra: { emissive: '#ff2312', emissiveIntensity: 0 } },
+  beam: { color: '#eef3f5', albedo: [0.8, 0.8, 0.8], rough: 0.08, extra: { emissive: '#fff0d2', emissiveIntensity: 0 } },
+  skin: { color: '#7a4a2f', albedo: [0.2, 0.09, 0.05], rough: 0.6 },
+  tank: { color: '#17191b', albedo: [0.02, 0.02, 0.02], rough: 0.38 },
+  pot: { set: 'concrete', size: 0.8, color: '#d98a5f', albedo: [0.45, 0.2, 0.11], rough: 0.85, bump: 0.5 },
   red: { color: '#b3261e', albedo: [0.4, 0.05, 0.03], rough: 0.25, extra: { clearcoat: 0.8, clearcoatRoughness: 0.15 } },
 };
 export const albedoOf = (k: Look): [number, number, number] => RECIPES[k].albedo;
+
+/** A paint colour, with how much light it gives back worked out from the colour itself. */
+const paint = (hex: string, more: Partial<Recipe> = {}): Partial<Recipe> => {
+  const c = new THREE.Color(hex);
+  return { color: hex, albedo: [c.r * 0.9, c.g * 0.9, c.b * 0.9], ...more };
+};
+/** Colour that turns the average of a picture into the wanted one. It may be brighter than white. */
+const tinted = (hex: string, mean: [number, number, number], more: Partial<Recipe> = {}): Partial<Recipe> => {
+  const c = new THREE.Color(hex);
+  return { tint: [c.r / mean[0], c.g / mean[1], c.b / mean[2]], albedo: [c.r, c.g, c.b], ...more };
+};
+const CLAY: [number, number, number] = [0.36, 0.12, 0.06];
+const SHEET: [number, number, number] = [0.42, 0.43, 0.44];
+const painted = { metal: 0.05, rough: 0.55 };
+type Change = Partial<Record<Look, Partial<Recipe>>>;
+/** The looks a family can choose from. Everything not named keeps its usual surface. */
+const CHOICES: { [K in keyof Style]: Record<Style[K], Change> } = {
+  walls: {
+    cream: {}, white: { outer: paint('#faf8f2') }, sand: { outer: paint('#e3c594') }, sage: { outer: paint('#b9c7a7') }, sky: { outer: paint('#b9d2dc') },
+    rose: { outer: paint('#e6bfae') }, terracotta: { outer: paint('#c9764f') }, grey: { outer: paint('#b4b7b6') },
+  },
+  roof: {
+    clay: { zinc: tinted('#a4523a', SHEET, painted), zincBack: tinted('#8d6a5e', SHEET, painted) },
+    charcoal: { zinc: tinted('#454b50', SHEET, painted), zincBack: tinted('#5b6063', SHEET, painted), clay: tinted('#55585b', CLAY) },
+    green: { zinc: tinted('#466b56', SHEET, painted), zincBack: tinted('#5d7567', SHEET, painted), clay: tinted('#50705a', CLAY) },
+    silver: {},
+  },
+  floor: {
+    tile: {},
+    terrazzo: { porcelain: { set: 'terrazzo', size: 1.2, albedo: [0.6, 0.56, 0.48], rough: 0.5, bump: 0.2 } },
+    red: { porcelain: { set: 'concrete', size: 2.2, ...tinted('#8a3d2e', [0.4, 0.38, 0.35]), rough: 0.42, bump: 0.12, noRough: true } },
+    wood: { porcelain: { set: 'oak', size: 1.3, color: '#d9ab78', albedo: [0.38, 0.24, 0.13], rough: 0.7, bump: 0.35 } },
+    cement: { porcelain: { set: 'concrete', size: 2, color: '#e9e4da', albedo: [0.36, 0.34, 0.31], rough: 0.7, bump: 0.3 } },
+  },
+  inside: { white: {}, warm: { inner: paint('#f3dfbf') }, sage: { inner: paint('#ced8c1') }, sky: { inner: paint('#cadce3') }, blush: { inner: paint('#efd3c6') } },
+  fabric: {
+    olive: {},
+    ochre: { sofa: paint('#c9a15a'), cushionB: paint('#7c3b24'), throw: paint('#8a5a22') },
+    indigo: { sofa: paint('#5c7394'), cushionB: paint('#d7b56a'), throw: paint('#24406b') },
+    terracotta: { sofa: paint('#b98a72'), cushionB: paint('#a4472b'), throw: paint('#93452f') },
+    stone: { sofa: paint('#a5a5a1'), cushionB: paint('#3f474c'), throw: paint('#5e6669') },
+  },
+};
 const WITH_NORMAL = new Set(['linen', 'boucle', 'velvet', 'leather', 'concrete', 'oak', 'walnut', 'planks', 'terrazzo', 'plaster', 'stone', 'rug', 'clay', 'zinc', 'asphalt', 'glaze', 'steel', 'palm', 'paving', 'porcelain', 'bark']);
 
 /**
@@ -96,6 +149,8 @@ const WITH_NORMAL = new Set(['linen', 'boucle', 'velvet', 'leather', 'concrete',
  * Reflections of the sky fade indoors by the same measure, so a dark corner does not shine.
  */
 const INDIRECT = /* glsl */ `
+float inHome = 0.0;
+for ( int i = 0; i < 16; i ++ ) inHome = max( inHome, step( uRooms[ i ].x, vHomePlace.x ) * step( vHomePlace.x, uRooms[ i ].z ) * step( uRooms[ i ].y, vHomePlace.z ) * step( vHomePlace.z, uRooms[ i ].w ) );
 #if defined( RE_IndirectDiffuse )
   #ifdef USE_LIGHTMAP
     vec3 homeLight = texture2D( lightMap, vLightMapUv ).rgb * lightMapIntensity;
@@ -104,13 +159,18 @@ const INDIRECT = /* glsl */ `
   #endif
   homeLight = mix( vec3( uOpenSky * 0.35 ), homeLight, uLit );
   irradiance += homeLight;
-  float homeOpen = clamp( dot( homeLight, vec3( 0.3333 ) ) / uOpenSky, 0.0, 1.0 );
+  float homeShare = dot( homeLight, vec3( 0.3333 ) ) / uOpenSky;
+  float homeOpen = clamp( homeShare, 0.0, 1.0 );
 #endif
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
   vec3 homeSky = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );
   float homeGrey = dot( homeSky, vec3( 0.3333 ) );
-  vec3 homeWarm = homeLight / max( 0.0001, dot( homeLight, vec3( 0.3333 ) ) );
-  radiance += mix( homeWarm * mix( uOpenSky * 0.32, min( homeGrey, uOpenSky ), 0.2 ), homeSky, smoothstep( 0.25, 0.8, homeOpen ) ) * mix( homeOpen, 1.0, homeOpen ) * mix( 1.0, 0.6, metalnessFactor * ( 1.0 - homeOpen ) );
+  // At night the lamps of a room are brighter than the sky, so things in it reflect the room.
+  float homeSees = smoothstep( 0.25, 0.8, homeOpen ) * ( 1.0 - inHome * smoothstep( 0.9, 1.6, homeShare ) );
+  vec3 homeBack = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
+  vec3 homeRoom = homeLight * 0.32 * ( 1.0 + 0.45 * homeBack.y + 0.2 * sin( homeBack.x * 5.0 ) * cos( homeBack.z * 4.0 ) );
+  homeRoom *= mix( 1.0, min( homeGrey, uOpenSky ) / ( uOpenSky * 0.32 ), 0.2 * ( 1.0 - inHome ) );
+  radiance += mix( homeRoom, homeSky * mix( homeOpen, 1.0, homeOpen ), homeSees );
   #ifdef HOME_MIRROR
     if ( uMirrorOn > 0.5 && abs( vHomePlace.y - uMirrorY ) < 0.06 ) {
       vec4 mp = uMirrorMatrix * vec4( vHomePlace, 1.0 );
@@ -120,7 +180,7 @@ const INDIRECT = /* glsl */ `
     }
   #endif
   #ifdef USE_CLEARCOAT
-    clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * homeOpen;
+    clearcoatRadiance += mix( homeLight * 0.3, getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * homeOpen, homeSees );
   #endif
 #endif
 `;
@@ -142,12 +202,37 @@ export class Materials {
     /** From inside a room, the bright world outside is dimmed a little, as a photographer would do. */
     uDim: { value: 1 },
     uRooms: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
+    /** Height of the floor in each of those rooms. */
+    uFloors: { value: Array.from({ length: 16 }, () => 0) },
+    /** From outside in the evening, lit rooms are shown a little darker than they are, so they do not wash out. */
+    uIndoors: { value: 1 },
   };
+  private style: Partial<Style> = {};
+  private changed: Change = {};
+  /** Materials that a new style replaced. The street may still use them. */
+  private old: THREE.Material[] = [];
   private lightPicture: THREE.Texture | null = null;
   private waiting = 0;
   onReady?: () => void;
 
   constructor(private sharp: number, private onLoad: () => void) {}
+
+  /** Chooses colours and materials. Meshes made afterwards use them. */
+  setStyle(s: Partial<Style> = {}) {
+    if (JSON.stringify(s) === JSON.stringify(this.style)) return;
+    this.style = s;
+    const next: Change = {};
+    for (const k of Object.keys(s) as (keyof Style)[]) Object.assign(next, (CHOICES[k] as Record<string, Change>)[s[k] as string]);
+    for (const k of new Set([...Object.keys(next), ...Object.keys(this.changed)]) as Set<Look>)
+      for (const key of [k, `${k}#`]) {
+        const m = this.mats.get(key);
+        if (m) this.old.push(m);
+        this.mats.delete(key);
+      }
+    this.changed = next;
+  }
+  private recipe = (k: Look): Recipe => (this.changed[k] ? { ...RECIPES[k], ...this.changed[k] } : RECIPES[k]);
+  albedo = (k: Look) => this.recipe(k).albedo;
 
   get loading() {
     return this.waiting > 0;
@@ -189,9 +274,10 @@ export class Materials {
     const key = `${k}${chart ? '#' : ''}`;
     const known = this.mats.get(key);
     if (known) return known;
-    const r = RECIPES[k];
+    const r = this.recipe(k);
     const Kind = r.extra?.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
     const m = new Kind({ color: r.color ?? '#ffffff', roughness: r.rough ?? 1, metalness: r.metal ?? 0, ...r.extra });
+    if (r.tint) m.color.setRGB(...r.tint);
     if (r.set) {
       const size = r.size ?? 1;
       m.map = this.map(r.set, 'c', size);
@@ -218,11 +304,14 @@ export class Materials {
   lightUp(m: THREE.MeshStandardMaterial, chart: boolean, sway: '' | 'leaf' | 'blade' = '') {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.shared);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uOpenSky, uLit, uMirrorOn, uMirrorY; uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uDim; uniform vec4 uRooms[ 16 ];\nvarying vec3 vHomePlace;${chart ? '' : '\nvarying vec3 vHomeLight;'}`).replace('#include <lights_fragment_maps>', INDIRECT).replace('#include <opaque_fragment>', `
-  if ( uDim < 0.999 ) {
-    float inHome = 0.0;
-    for ( int i = 0; i < 16; i ++ ) inHome = max( inHome, step( uRooms[ i ].x, vHomePlace.x ) * step( vHomePlace.x, uRooms[ i ].z ) * step( uRooms[ i ].y, vHomePlace.z ) * step( vHomePlace.z, uRooms[ i ].w ) );
-    outgoingLight *= mix( uDim, 1.0, inHome );
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uOpenSky, uLit, uMirrorOn, uMirrorY; uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uDim, uIndoors; uniform vec4 uRooms[ 16 ]; uniform float uFloors[ 16 ];\nvarying vec3 vHomePlace;${chart ? '' : '\nvarying vec3 vHomeLight;'}`).replace('#include <lights_fragment_maps>', INDIRECT).replace('#include <opaque_fragment>', `
+  if ( uDim < 0.999 ) outgoingLight *= mix( uDim, 1.0, inHome );
+  if ( uIndoors < 0.999 ) {
+    // The top of the roof lies over the rooms, but it is not in them.
+    float over = step( 0.5, inverseTransformDirection( normal, viewMatrix ).y ) * 0.79;
+    float inRoom = 0.0;
+    for ( int i = 0; i < 16; i ++ ) inRoom = max( inRoom, step( uRooms[ i ].x + 0.11, vHomePlace.x ) * step( vHomePlace.x, uRooms[ i ].z - 0.11 ) * step( uRooms[ i ].y + 0.11, vHomePlace.z ) * step( vHomePlace.z, uRooms[ i ].w - 0.11 ) * step( uFloors[ i ] - 0.03, vHomePlace.y ) * step( vHomePlace.y, uFloors[ i ] + 2.79 - over ) );
+    outgoingLight *= mix( 1.0, uIndoors, inRoom );
   }
   #include <opaque_fragment>`);
       // Leaves keep the light of their crown on both sides.
@@ -257,10 +346,13 @@ export class Materials {
   glow(v: number) {
     this.get('lamp').emissiveIntensity = 0.15 + v * 1.6;
     this.get('pane').emissiveIntensity = v * 0.42;
+    this.get('beam').emissiveIntensity = v * 3.2;
+    this.get('tail').emissiveIntensity = v * 0.8;
   }
 
   dispose() {
     this.mats.forEach((m) => m.dispose());
+    this.old.forEach((m) => m.dispose());
     this.maps.forEach((t) => t.dispose());
   }
 }

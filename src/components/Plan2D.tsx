@@ -14,7 +14,8 @@ interface Props {
   selected?: string | null;
   onSelect?: (id: string | null) => void;
   /** Called while dragging (quiet) and once at the end. */
-  onChange?: (r: Room, done: boolean) => void;
+  /** `exact` is set for the arrow keys: the room then stays precisely where it was put, even a hand's width from another. */
+  onChange?: (r: Room, done: boolean, exact?: boolean) => void;
   /** Small picture for layout ideas. */
   mini?: boolean;
   label: string;
@@ -62,7 +63,7 @@ export function Plan2D({ project: p, building: b, floor = 0, stage, stageOf, sel
     const others = p.rooms.filter((o) => o.id !== r.id && (o.floor === r.floor || r.floor === 1));
     const xs = others.flatMap((o) => [o.x, o.x + o.w]);
     const ys = others.flatMap((o) => [o.y, o.y + o.d]);
-    const snapTo = (v: number, list: number[]) => list.filter((o) => Math.abs(o - v) < 0.28).sort((m, n) => Math.abs(m - v) - Math.abs(n - v))[0];
+    const snapTo = (v: number, list: number[]) => list.filter((o) => Math.abs(o - v) < 0.46).sort((m, n) => Math.abs(m - v) - Math.abs(n - v))[0];
     if (drag.mode === 'size') {
       const x = snapTo(q.x, xs) ?? q.x;
       const y = snapTo(q.y, ys) ?? q.y;
@@ -82,7 +83,7 @@ export function Plan2D({ project: p, building: b, floor = 0, stage, stageOf, sel
     const k = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
     if (!k || !onChange || r.built) return;
     e.preventDefault();
-    onChange(e.shiftKey ? { ...r, w: Math.max(1.2, step(r.w + k[0])), d: Math.max(1.2, step(r.d + k[1])) } : { ...r, x: step(Math.min(p.plot.w - r.w, Math.max(0, r.x + k[0]))), y: step(Math.min(p.plot.d - r.d, Math.max(0, r.y + k[1]))) }, true);
+    onChange(e.shiftKey ? { ...r, w: Math.max(1.2, step(r.w + k[0])), d: Math.max(1.2, step(r.d + k[1])) } : { ...r, x: step(Math.min(p.plot.w - r.w, Math.max(0, r.x + k[0]))), y: step(Math.min(p.plot.d - r.d, Math.max(0, r.y + k[1]))) }, true, true);
   };
 
   return (

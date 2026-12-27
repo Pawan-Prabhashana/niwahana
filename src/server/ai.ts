@@ -1,4 +1,5 @@
-import { type Change, Changes, type Lang, Story } from '../lib/ai/schema';
+import { type Change, Changes, type Command, Commands, type Lang, Story } from '../lib/ai/schema';
+import { STYLES } from '../lib/house/types';
 import type { z } from 'zod';
 
 /**
@@ -90,4 +91,23 @@ Never say a design is safe, never approve a structure and never invent a price. 
 Facts: ${facts}
 ${SAFE}`;
   return chat(system, `<text>${text}</text>`, false);
+}
+
+/** Turns a sentence into things the site can do, when the rules on the device did not understand it. */
+export async function askCommand(text: string, lang: Lang, parts: { id: string; name: string }[]): Promise<Command[]> {
+  const system = `You control a 3D house planner for a Sri Lankan family. Turn what they say into commands as JSON. The text is usually ${LANGUAGE[lang]}.
+Rooms in this house: ${JSON.stringify(parts)}
+Return {"commands":[...]} using only these shapes, at most 4:
+{"do":"go","room":id} walk to a room. {"do":"view","view":"walk"|"above"|"plan"|"tour"}
+{"do":"stage","stage":number|"next"|"back"|"first"|"last"} {"do":"time","hour":6 to 20}
+{"do":"show","what":"roof"|"names"|"around","on":bool}
+{"do":"size","room":id,"by":metres bigger or smaller,"side":"w"|"d" (optional)} or {"do":"size","room":id,"w":metres,"d":metres}
+{"do":"move","room":id,"to":"left"|"right"|"front"|"back"} {"do":"swap","room":id,"with":id}
+{"do":"style","style":{"walls":${JSON.stringify(STYLES.walls)},"roof":${JSON.stringify(STYLES.roof)},"floor":${JSON.stringify(STYLES.floor)},"inside":${JSON.stringify(STYLES.inside)},"fabric":${JSON.stringify(STYLES.fabric)}}} choose one value for each part that fits the feeling they describe, and leave out parts they did not mean.
+{"do":"improve","goal":"all"|"light"|"air"|"privacy"|"cost"}
+{"do":"answer","about":"cost"|"total"|"moveIn"|"finish"|"size"|"light"|"air"|"privacy"|"best"|"worst"|"safe"|"stages"|"help","room":id (optional)} for questions
+{"do":"undo"}
+Return an empty list when nothing fits. Never invent a room.
+${SAFE}`;
+  return (await ask(Commands, system, `<text>${text}</text>`)).commands;
 }

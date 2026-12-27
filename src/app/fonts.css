@@ -1,0 +1,7 @@
+/*
+ * Sinhala letters. Abhaya Libre comes from the letters of the FM Abhaya newspaper font by Pushpananda Ekanayake, and
+ * Yaldevi is a clear sans serif by Mooniak. Both are free for websites (SIL Open Font License). They are drawn at
+ * different sizes, so each is scaled to sit well beside Poppins.
+ */
+@font-face { font-family: 'Abhaya'; font-weight: 700 800; font-style: normal; font-display: swap; size-adjust: 124%; src: url('../../node_modules/@fontsource/abhaya-libre/files/abhaya-libre-sinhala-800-normal.woff2') format('woff2'); unicode-range: U+0964-0965, U+0D81-0DF4, U+1CF2, U+200C-200D, U+25CC, U+111E1-111F4; }
+@font-face { font-family: 'Yaldevi'; font-weight: 200 700; font-style: normal; font-display: swap; size-adjust: 96%; src: url('../../node_modules/@fontsource-variable/yaldevi/files/yaldevi-sinhala-wght-normal.woff2') format('woff2'); unicode-range: U+0964-0965, U+0D81-0DF4, U+1CF2, U+200C-200D, U+25CC, U+111E1-111F4; }

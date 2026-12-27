@@ -76,14 +76,14 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
           </li>
         ))}
       </ol>
-      <table className="num mt-6 w-full text-[0.9375rem]">
+      <div className="mt-6 overflow-x-auto"><table className="num w-full text-[0.9375rem] max-[25rem]:text-[0.8125rem]">
         <thead><tr className="text-left text-soft"><th className="py-1.5 font-semibold"><span className="sr-only">{t('tabStages')}</span></th><th className="px-2 text-right font-semibold">{t('totalCost')}</th><th className="text-right font-semibold">{t('reworkInside')}</th></tr></thead>
         <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:py-2.5 [&_td:nth-child(n+2)]:whitespace-nowrap [&_td:nth-child(n+2)]:text-right">
           {noEarly && <tr><td>{t('compareNone')}</td><td className="px-2">{lakhs(t, noEarly.total)}</td><td>{lakhs(t, noEarly.rework)}</td></tr>}
           <tr className="bg-sand font-semibold"><td className="rounded-l-lg pl-2">{t('compareBest')}</td><td className="px-2">{lakhs(t, best.total)}</td><td className="rounded-r-lg pr-2">{lakhs(t, best.rework)}</td></tr>
           {best.stages.length > 1 && Number.isFinite(atOnce.total) && <tr><td>{t('compareOnce')}{!hideMoney && <span className="block text-soft">{t('compareOnceNote', { n: monthNo(atOnce.moveIn) })}</span>}</td><td className="px-2">{lakhs(t, atOnce.total)}</td><td>{lakhs(t, atOnce.rework)}</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       <p className="mt-3 font-semibold">{saved > 0.05 ? t('saves', { n: n1(saved) }) : t('noSaving')}</p>
       {best.rentPaid > 0.05 && !hideMoney && <p className="hint mt-1">{t('rentInside', { n: n1(best.rentPaid) })}</p>}
       {!locked && <section className="mt-7 border-t border-line pt-5">

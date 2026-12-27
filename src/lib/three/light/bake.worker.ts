@@ -12,8 +12,12 @@ export interface Answer {
 }
 
 let baker: Baker | null = null;
-let now = 0;
+/** The house that is being worked on. */
+let house = 0;
+/** The newest question. Every answer carries the number of the question it belongs to. */
+let newest = 0;
 let day: Daylight | null = null;
+let state: 'new' | 'rough' | 'fine' = 'new';
 let queue = 0;
 
 const ctx = self as unknown as { postMessage: (m: Answer, t: Transferable[]) => void; onmessage: ((e: MessageEvent<Ask>) => void) | null };
@@ -29,36 +33,38 @@ function half(v: number): number {
   return (e << 10) | ((x >> 13) & 1023);
 }
 
-function send(done: boolean) {
+function send() {
   if (!baker || !day) return;
+  const id = newest;
   const got = baker.gather(day);
   const p = baker.picture(got.light);
   const picture = new Uint16Array(p.length);
   for (let i = 0; i < p.length; i++) picture[i] = half(p[i]);
   const bad = got.bad.slice();
-  ctx.postMessage({ id: now, picture, sh: got.sh, bad, done }, [picture.buffer, got.sh.buffer as ArrayBuffer, bad.buffer as ArrayBuffer]);
+  ctx.postMessage({ id, picture, sh: got.sh, bad, done: state === 'fine' }, [picture.buffer, got.sh.buffer as ArrayBuffer, bad.buffer as ArrayBuffer]);
 }
 
 ctx.onmessage = ({ data: m }) => {
-  if (m.type === 'day') {
-    if (m.id !== now) return;
-    day = m.day;
-    // Only the newest position of the sun slider matters.
-    const mine = ++queue;
-    setTimeout(() => mine === queue && send(true), 0);
-    return;
-  }
-  now = m.id;
+  if (m.id < newest) return;
+  newest = m.id;
   day = m.day;
   const mine = ++queue;
+  if (m.type === 'day') {
+    // Only the newest position of the sun slider matters. While the rays are still being followed, the next result already uses it.
+    setTimeout(() => mine === queue && state !== 'new' && send(), 0);
+    return;
+  }
+  house = m.id;
+  state = 'new';
   baker = new Baker(m.sheets, m.quads, m.packed, m.probes, m.lamps, m.rays);
   // A quick first result, then finer ones. Between steps the worker listens for a newer house.
   const steps = [Math.min(16, m.rays), m.rays];
   const next = (i: number) => {
-    if (m.id !== now || !baker) return;
+    if (m.id !== house || !baker) return;
     baker.trace(steps[i]);
-    send(i === steps.length - 1);
-    if (i + 1 < steps.length) setTimeout(() => next(i + 1), 0);
+    state = i === steps.length - 1 ? 'fine' : 'rough';
+    send();
+    if (state !== 'fine') setTimeout(() => next(i + 1), 0);
   };
-  setTimeout(() => m.id === now && mine <= queue && next(0), 0);
+  setTimeout(() => next(0), 0);
 };

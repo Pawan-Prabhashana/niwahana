@@ -4,9 +4,11 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Change } from './ai/schema';
 import { build, type Building } from './house/geometry';
 import { applyChanges, type Needs } from './house/changes';
+import type { Goal, Improved } from './house/improve';
 import type { LayoutIdea, LayoutRequest } from './house/layout';
 import { blockers, type HouseProblem, toProblem } from './house/problem';
 import { sampleProject } from './house/sample';
+import { tidy } from './house/tidy';
 import { ProjectSchema } from './house/schema';
 import type { Project } from './house/types';
 import type { Fixes, PlanResult, PriceMix, SearchStats } from './planner/engine';
@@ -42,12 +44,15 @@ interface Store {
   needs: Needs | null;
   ideas: LayoutIdea[] | null;
   drawing: boolean;
+  /** Better versions of this house, and the goal they were searched for. */
+  better: (Improved & { goal: Goal }) | null;
+  looking: Goal | null;
   /** Id of the saved copy on the server, when signed in. */
   savedId: string | null;
   dirty: boolean;
   setNeeds: (n: Needs | null) => void;
   open: (p: Project, savedId?: string | null) => void;
-  edit: (change: (p: Project) => Project, options?: { quiet?: boolean }) => void;
+  edit: (change: (p: Project) => Project, options?: { quiet?: boolean; exact?: boolean }) => void;
   whatIf: (changes: Change[]) => void;
   undo: () => void;
   redo: () => void;
@@ -55,6 +60,7 @@ interface Store {
   setView: (v: View) => void;
   select: (id: string | null) => void;
   design: (q: LayoutRequest, seed?: number) => void;
+  improve: (goal: Goal) => void;
   close: () => void;
   saved: (id: string | null) => void;
 }
@@ -63,6 +69,7 @@ let worker: Worker | null = null;
 let blockedWorker = false;
 let job = 0;
 let layoutJob = 0;
+let improveJob = 0;
 
 function run(message: WorkerRequest) {
   if (!worker && !blockedWorker) {
@@ -85,6 +92,11 @@ function receive(m: { id: number; type: string } & Record<string, never>) {
     if (m.id === layoutJob) useStore.setState({ ideas: m.ideas, drawing: false });
     return;
   }
+  if (m.type === 'improve') {
+    if (m.id === improveJob && s.looking) useStore.setState({ better: { ...(m.better as Improved), goal: s.looking }, looking: null });
+    return;
+  }
+  if (m.type === 'error' && s.looking) useStore.setState({ looking: null });
   if (m.id !== job) return;
   if (m.type === 'plan') {
     const plan = m as unknown as PlanState;
@@ -124,35 +136,37 @@ export const useStore = create<Store>()(
   persist(
     (set, get) => ({
       project: null, past: [], future: [], house: null, building: null, blocked: [], plan: null, mix: null, busy: false, failed: false, before: null,
-      stage: 0, view: '3d', selected: null, needs: null, ideas: null, drawing: false, savedId: null, dirty: false,
+      stage: 0, view: '3d', selected: null, needs: null, ideas: null, drawing: false, better: null, looking: null, savedId: null, dirty: false,
       setNeeds: (needs) => set({ needs }),
       open: (p, savedId = null) => {
-        set({ ...derive(p), past: [], future: [], before: null, stage: 0, plan: null, mix: null, selected: null, ideas: null, savedId, dirty: !savedId });
+        set({ ...derive(tidy(p)), past: [], future: [], before: null, stage: 0, plan: null, mix: null, selected: null, ideas: null, better: null, looking: null, savedId, dirty: !savedId });
         replan();
       },
       edit: (change, options) => {
         const { project, past } = get();
         if (!project) return;
-        const next = change(project);
-        set({ ...derive(next), dirty: true, before: null, ...(options?.quiet ? {} : { past: [...past.slice(-49), project], future: [] }) });
+        const made = change(project);
+        // While a wall is being dragged it stays exactly under the finger. Letting go joins it to its neighbours.
+        const next = options?.quiet || options?.exact || made.rooms === project.rooms ? made : tidy(made);
+        set({ ...derive(next), dirty: true, before: null, ...(made.rooms === project.rooms && made.slab === project.slab && made.plot === project.plot ? {} : { better: null, looking: null }), ...(options?.quiet ? {} : { past: [...past.slice(-49), project], future: [] }) });
         replan(180);
       },
       whatIf: (changes) => {
         const { project, plan, past } = get();
         if (!project || !changes.length) return;
-        set({ ...derive(applyChanges(project, changes)), before: plan ? { project, plan } : null, past: [...past.slice(-49), project], future: [], dirty: true });
+        set({ ...derive(tidy(applyChanges(project, changes))), before: plan ? { project, plan } : null, past: [...past.slice(-49), project], future: [], better: null, looking: null, dirty: true });
         replan();
       },
       undo: () => {
         const { past, project, future } = get();
         if (!past.length || !project) return;
-        set({ ...derive(past[past.length - 1]), past: past.slice(0, -1), future: [project, ...future], before: null, dirty: true });
+        set({ ...derive(past[past.length - 1]), past: past.slice(0, -1), future: [project, ...future], before: null, better: null, looking: null, dirty: true });
         replan();
       },
       redo: () => {
         const { past, project, future } = get();
         if (!future.length || !project) return;
-        set({ ...derive(future[0]), past: [...past, project], future: future.slice(1), before: null, dirty: true });
+        set({ ...derive(future[0]), past: [...past, project], future: future.slice(1), before: null, better: null, looking: null, dirty: true });
         replan();
       },
       setStage: (stage) => set({ stage }),
@@ -162,9 +176,15 @@ export const useStore = create<Store>()(
         set({ drawing: true, ideas: null });
         run({ id: ++layoutJob, type: 'layouts', request, seed });
       },
+      improve: (goal) => {
+        const { project } = get();
+        if (!project) return;
+        set({ looking: goal, better: null });
+        run({ id: ++improveJob, type: 'improve', project, goal, seed: 7 + improveJob * 13 });
+      },
       close: () => {
         job++;
-        set({ project: null, past: [], future: [], house: null, building: null, plan: null, mix: null, before: null, needs: null, ideas: null, savedId: null, dirty: false, busy: false, view: '3d', selected: null });
+        set({ project: null, past: [], future: [], house: null, building: null, plan: null, mix: null, before: null, needs: null, ideas: null, better: null, looking: null, savedId: null, dirty: false, busy: false, view: '3d', selected: null });
       },
       saved: (savedId) => set({ savedId, dirty: false }),
     }),
@@ -189,7 +209,7 @@ export function loadSaved() {
   const ok = ProjectSchema.safeParse(project);
   if (!ok.success) return useStore.setState({ project: null, savedId: null });
   try {
-    useStore.setState(derive(ok.data));
+    useStore.setState(derive(tidy(ok.data)));
   } catch {
     return useStore.setState({ project: null, savedId: null });
   }
@@ -197,3 +217,24 @@ export function loadSaved() {
 }
 
 export const openSample = () => useStore.getState().open(sampleProject());
+
+/** What the 3D view shows. The controls on the house and the assistant both change it. */
+interface Viewer {
+  hour: number;
+  month: number;
+  roof: boolean;
+  names: boolean;
+  around: { orbit: boolean; walk: boolean };
+  /** A wish to go somewhere. The 3D view fulfils it as soon as it is ready. */
+  go: { room: string | 'tour' } | null;
+  set: (x: Partial<Omit<Viewer, 'set' | 'visit'>>) => void;
+  visit: (room: string | 'tour') => void;
+}
+export const useViewer = create<Viewer>((set) => ({
+  hour: 10, month: 0, roof: true, names: false,
+  // The stage colours matter most from above, so the neighbourhood starts hidden there and shown in a walk.
+  around: { orbit: false, walk: true },
+  go: null,
+  set,
+  visit: (room) => set({ go: { room } }),
+}));
