@@ -68,7 +68,7 @@ export function NeedsForm({ value, by, onBack, onDone }: { value: Needs; by: 'ai
             <label className="grow"><span className="label">{t('addRoom')}</span><select className="field" value={kind} onChange={(e) => setKind(e.target.value as RoomKind)}>{ROOM_KINDS.map((k) => <option key={k} value={k}>{t(k)}</option>)}</select></label>
             {([0, 1] as const).map((f) => <button key={f} type="button" className="btn btn-line" onClick={() => put({ wishes: [...n.wishes, { kind, floor: f, due: n.moveIn + (f ? 72 : 36) }].sort((a, b) => a.floor - b.floor) })}><Plus size={18} aria-hidden /> {t(f ? 'upperFloor' : 'groundFloor')}</button>)}
           </div>
-          {tooMany && <p role="alert" className="mt-4 border-l-4 border-clay bg-card p-3">{t('tooManyWishes')}</p>}
+          {tooMany && <p role="alert" className="mt-4 rounded-r-lg border-l-4 border-clay bg-card p-3">{t('tooManyWishes')}</p>}
         </section>
       </div>
       <div className="mt-10 flex flex-wrap gap-3 border-t border-line pt-6">

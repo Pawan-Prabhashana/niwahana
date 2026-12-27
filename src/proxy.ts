@@ -6,7 +6,7 @@ export function proxy(req: NextRequest) {
   const dev = process.env.NODE_ENV === 'development';
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
@@ -24,4 +24,4 @@ export function proxy(req: NextRequest) {
   res.headers.set('content-security-policy', csp);
   return res;
 }
-export const config = { matcher: [{ source: '/((?!api|_next/static|_next/image|models|.*\\.(?:png|jpg|svg|ico|webmanifest|txt|xml|js|bin|json)$).*)' }] };
+export const config = { matcher: [{ source: '/((?!api|_next/static|_next/image|models|house|looks|.*\\.(?:png|jpg|webp|glb|svg|ico|webmanifest|txt|xml|js|bin|json)$).*)' }] };

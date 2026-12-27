@@ -190,7 +190,7 @@ export function WhatIfPanel() {
       </div>
       {!got && (
         <div className="mt-7">
-          <h3 className="text-base">{t('whatIfTry')}</h3>
+          <h2 className="text-base">{t('whatIfTry')}</h2>
           <ul className="rows mt-1 border-y border-line">{(['ex1', 'ex2', 'ex3', 'ex4'] as const).map((k) => <li key={k}><button type="button" className="w-full py-2.5 text-left text-blue hover:underline underline-offset-4" onClick={() => void read(t(k))}>{t(k)}</button></li>)}</ul>
         </div>
       )}

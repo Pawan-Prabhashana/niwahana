@@ -16,7 +16,7 @@ Built by TEAM 404, NSBM Green University, for Devthon 4.0.
 | **Plans the stages** | Finds the cheapest building order, counting building, rework, restarting work and rent. Runs in the browser. |
 | **Suggests layouts** | Draws several houses that fit your land, ranked with a model trained on 16,988 real homes. |
 | **Turns a floor plan picture into a house** | A small neural network in your browser finds the walls and rooms. The picture never leaves your device. |
-| **2D, 3D and walking** | Edit in 2D, turn the house in 3D, then walk inside with keys, mouse or a thumb pad, in full screen, with an imaginary neighbourhood around it. A slider shows each stage. |
+| **2D, 3D and walking** | Edit in 2D, turn the house in 3D, then walk inside: click the floor, use the keys or a thumb pad, or choose a room on the small map. Daylight is worked out for each house, from morning to evening. A slider shows each stage. |
 | **What if?** | "My mother is moving in", "we have 10 lakhs less". See the change before you accept it. |
 | **Liveable home checklist** | Every stage must work as a home. Risky items become questions for an engineer, plumber or electrician. |
 | **Costs with a source** | Quantities come from the 3D house, rates from the Central Province Building Schedule of Rates, 2026 mid-year revision. |
@@ -67,7 +67,7 @@ flowchart LR
     UI[Pages in 3 languages] --> Planner[Stage planner<br>Web Worker]
     UI --> Layout[Layout ideas<br>and arrangement model]
     UI --> Reader[Floor plan reader<br>Web Worker]
-    UI --> View[2D plan and 3D walk<br>SVG and Three.js]
+    UI --> View[2D plan and 3D walk<br>SVG and Three.js] --> Light[Daylight<br>Web Worker]
     UI --> Rules[Offline story reader]
   end
   UI --> API[Next.js API<br>checks and limits]
@@ -79,7 +79,7 @@ flowchart LR
 |---|---|
 | `src/lib/planner` | The stage planner. It knows nothing about houses, only parts, costs and joins. |
 | `src/lib/house` | Rooms to walls, doors, windows, roof, quantities, costs, checks and layouts. |
-| `src/lib/three` | The 3D scene, walking and the guided tour. |
+| `src/lib/three` | The 3D scene: bounced light, materials, furniture, garden and lane. See [docs/3D.md](docs/3D.md). |
 | `src/lib/ai` | Story and "What if?" reading, with the fixed answer format. |
 | `src/lib/ml` | The two neural networks and the small engine that runs them. |
 | `src/server`, `src/app/api` | Accounts, plans, sharing, limits and the language model call. |
@@ -90,7 +90,7 @@ flowchart LR
 
 ```bash
 npm run typecheck
-npm test                      # planner, prices, layouts, story reader, neural networks
+npm test                      # planner, prices, layouts, light, walking, story reader, neural networks
 npm run eval:ai -- test       # reading accuracy in each language
 
 # Browser tests, with the site and database running:
@@ -141,5 +141,6 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) for Vercel with a hosted PostgreSQL databas
 - **ResPlan**, Abouagour and Garyfallidis, 2025. 17,000 residential floor plans, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Both networks were trained on it. The data itself is not in this repository. [github.com/m-agour/ResPlan](https://github.com/m-agour/ResPlan)
 - **Building Schedule of Rates**, Central Province Engineering Department, 2026 mid-year revision.
 - **Planning and Development Regulations 2021**, Urban Development Authority, Gazette Extraordinary 2235/54.
+- 3D materials and models from **Poly Haven** (CC0), trees from **ez-tree** by Daniel Greenheck (MIT). The full list is in [docs/3D.md](docs/3D.md).
 - Fonts: Bricolage Grotesque, Hanken Grotesk, Noto Sans Sinhala and Noto Sans Tamil, SIL Open Font License.
 - Icons: Lucide, ISC License.

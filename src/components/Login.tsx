@@ -37,7 +37,7 @@ export function Login({ google, next, accounts, failed }: { google: boolean; nex
         {make && <div><label className="label" htmlFor="n">{t('yourName')}</label><input id="n" className="field" autoComplete="name" required maxLength={60} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>}
         <div><label className="label" htmlFor="e">{t('email')}</label><input id="e" type="email" className="field" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
         <div><label className="label" htmlFor="p">{t('password')}</label><input id="p" type="password" className="field" autoComplete={make ? 'new-password' : 'current-password'} required minLength={make ? 10 : 1} maxLength={128} value={f.password} aria-describedby={make ? 'ph' : undefined} onChange={(e) => setF({ ...f, password: e.target.value })} />{make && <p id="ph" className="hint mt-1">{t('passwordHint')}</p>}</div>
-        {state !== 'idle' && state !== 'busy' && <p role="alert" className="border-l-4 border-clay bg-card p-3">{t(state)}</p>}
+        {state !== 'idle' && state !== 'busy' && <p role="alert" className="rounded-r-lg border-l-4 border-clay bg-card p-3">{t(state)}</p>}
         <button type="submit" className="btn btn-main w-full" disabled={state === 'busy'}>{t(make ? 'accCreate' : 'signIn')}</button>
       </form>
       <button type="button" className="btn btn-quiet mt-4" onClick={() => { setMake(!make); setState('idle'); }}>{t(make ? 'accHave' : 'accNeed')}</button>

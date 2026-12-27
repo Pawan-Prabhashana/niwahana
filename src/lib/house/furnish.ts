@@ -123,7 +123,7 @@ export function limitsOf(r: Room, b: Building): Limits {
 }
 
 /** The floor of a room as small squares, marked free or taken by furniture for someone walking. */
-function floorGrid(q: Limits, items: Rect[], body = 0.22) {
+function floorGrid(q: Limits, items: Rect[], body = 0.3) {
   const step = 0.15;
   const nx = Math.max(1, Math.ceil(q.free.w / step));
   const ny = Math.max(1, Math.ceil(q.free.d / step));

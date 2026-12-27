@@ -70,7 +70,7 @@ export function Photo({ onBack, onUse }: { onBack: () => void; onUse: (p: Return
       <p className="hint mt-3">{t('photoFirst', { mb: MODEL_MB })}</p>
       <div className={`mt-8 grid gap-8 lg:grid-cols-2 ${image ? '' : 'hidden'}`}>
         <div>
-          <div className="relative aspect-square w-full overflow-hidden bg-card">
+          <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-card">
             <canvas ref={canvas} className="h-full w-full" role="img" aria-label={t('photoFound')} />
             <svg viewBox="0 0 1 1" className="absolute inset-0 h-full w-full" aria-hidden>
               {state === 'done' && used.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={r.d} fill={TINT[r.kind]} fillOpacity={0.42} stroke={TINT[r.kind]} strokeWidth={0.006} />)}
@@ -80,8 +80,8 @@ export function Photo({ onBack, onUse }: { onBack: () => void; onUse: (p: Return
           {image && <button type="button" className="btn btn-line mt-3" onClick={() => setImage({ ...image, turns: (image.turns + 1) % 4 })}><RotateCw size={18} aria-hidden /> {t('photoTurn')}</button>}
         </div>
         <div aria-live="polite">
-          {state === 'none' && <p className="border-l-4 border-clay bg-card p-4 text-lg">{t('photoNone')}</p>}
-          {state === 'fail' && <p className="border-l-4 border-clay bg-card p-4 text-lg">{t('photoFail')}</p>}
+          {state === 'none' && <p className="rounded-r-lg border-l-4 border-clay bg-card p-4 text-lg">{t('photoNone')}</p>}
+          {state === 'fail' && <p className="rounded-r-lg border-l-4 border-clay bg-card p-4 text-lg">{t('photoFail')}</p>}
           {state === 'done' && (
             <>
               <h2 className="text-xl">{t('photoFound')}</h2>

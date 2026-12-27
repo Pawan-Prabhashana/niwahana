@@ -13,15 +13,15 @@ export function Ideas({ onBack, onMore, onOpen }: { onOpen: () => void; onBack: 
       <h1 className="text-3xl sm:text-4xl">{t('ideasTitle')}</h1>
       <p className="mt-2 max-w-prose text-lg text-soft">{t('ideasText')}</p>
       <div aria-live="polite" className="mt-8">
-        {drawing && <p className="grid min-h-72 place-items-center bg-card text-lg text-soft">{t('ideasDrawing')}</p>}
-        {ideas && !ideas.length && <p className="border-l-4 border-clay bg-card p-4 text-lg">{t('ideasNone')}</p>}
+        {drawing && <p className="grid min-h-72 place-items-center rounded-2xl bg-card text-lg text-soft">{t('ideasDrawing')}</p>}
+        {ideas && !ideas.length && <p className="rounded-r-lg border-l-4 border-clay bg-card p-4 text-lg">{t('ideasNone')}</p>}
         {ideas && ideas.length > 0 && (
           <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {ideas.map((x, i) => {
               const b = build(x.project);
               const ground = x.project.rooms.filter((r) => r.floor === 0).reduce((a, r) => a + r.w * r.d, 0);
               return (
-                <li key={i} className="flex flex-col bg-card">
+                <li key={i} className="card flex flex-col overflow-hidden">
                   <div className="relative aspect-square"><div className="absolute inset-3"><Plan2D project={x.project} building={b} mini label={t('ideaName', { n: i + 1 })} /></div></div>
                   <div className="flex grow flex-col border-t border-line p-4">
                     <h2 className="text-lg">{t('ideaName', { n: i + 1 })}</h2>
@@ -29,7 +29,7 @@ export function Ideas({ onBack, onMore, onOpen }: { onOpen: () => void; onBack: 
                     {x.familiar !== null && (
                       <div className="mt-3">
                         <p className="flex justify-between text-[0.9375rem] font-semibold"><span>{t('familiar')}</span><span className="num">{x.familiar} / 100</span></p>
-                        <div className="mt-1 h-1.5 bg-line"><div className="h-full bg-blue" style={{ width: `${x.familiar}%` }} /></div>
+                        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full bg-blue" style={{ width: `${x.familiar}%` }} /></div>
                         <p className="hint mt-1">{t('familiarText', { n: REAL_HOMES.toLocaleString('en') })}</p>
                       </div>
                     )}

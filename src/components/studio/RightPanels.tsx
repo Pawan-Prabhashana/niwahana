@@ -62,7 +62,7 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
       <ol className="mt-5 space-y-3">
         {best.stages.map((s, i) => (
           <li key={i}>
-            <button type="button" onClick={() => onStage(i)} aria-pressed={stage === i} className="w-full border-2 border-line bg-card p-4 text-left hover:border-blue aria-pressed:border-navy aria-pressed:bg-[#f7f9fd]">
+            <button type="button" onClick={() => onStage(i)} aria-pressed={stage === i} className="w-full rounded-xl border-2 border-line bg-card p-4 text-left transition-colors hover:border-blue aria-pressed:border-blue aria-pressed:bg-[#f5f8fd] aria-pressed:shadow-[0_6px_20px_-10px_#1f5fae80]">
               <span className="flex items-baseline justify-between gap-3"><span className="font-display text-lg font-bold">{t('stageN', { n: i + 1 })}</span><span className="num font-semibold">{lakhs(t, s.cost)}</span></span>
               <span className="mt-1 block">{s.parts.map((id) => partName(t, p, id)).join(', ')}</span>
               <span className="num mt-1.5 block text-[0.9375rem] text-soft">{!hideMoney && `${t('paidBy', { n: monthNo(s.month) })}. `}{t('costRange')}: {t('lakhsRange', { a: n1(s.cost - range[i][2] + range[i][0]), b: n1(s.cost - range[i][2] + range[i][1]) })}.</span>
@@ -80,7 +80,7 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
         <thead><tr className="text-left text-soft"><th className="py-1.5 font-semibold"><span className="sr-only">{t('tabStages')}</span></th><th className="px-2 text-right font-semibold">{t('totalCost')}</th><th className="text-right font-semibold">{t('reworkInside')}</th></tr></thead>
         <tbody className="[&>tr]:border-t [&>tr]:border-line [&_td]:py-2.5 [&_td:nth-child(n+2)]:whitespace-nowrap [&_td:nth-child(n+2)]:text-right">
           {noEarly && <tr><td>{t('compareNone')}</td><td className="px-2">{lakhs(t, noEarly.total)}</td><td>{lakhs(t, noEarly.rework)}</td></tr>}
-          <tr className="bg-sand font-semibold"><td className="pl-2">{t('compareBest')}</td><td className="px-2">{lakhs(t, best.total)}</td><td className="pr-2">{lakhs(t, best.rework)}</td></tr>
+          <tr className="bg-sand font-semibold"><td className="rounded-l-lg pl-2">{t('compareBest')}</td><td className="px-2">{lakhs(t, best.total)}</td><td className="rounded-r-lg pr-2">{lakhs(t, best.rework)}</td></tr>
           {best.stages.length > 1 && Number.isFinite(atOnce.total) && <tr><td>{t('compareOnce')}{!hideMoney && <span className="block text-soft">{t('compareOnceNote', { n: monthNo(atOnce.moveIn) })}</span>}</td><td className="px-2">{lakhs(t, atOnce.total)}</td><td>{lakhs(t, atOnce.rework)}</td></tr>}
         </tbody>
       </table>
@@ -90,7 +90,7 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
         <h3 className="text-lg">{t('mixTitle')}</h3>
         {mix ? (
           <>
-            <div className="mt-3 flex h-3 bg-line" aria-hidden><div className="bg-blue" style={{ width: `${(mix.earlyWins / Math.max(1, mix.fits)) * 100}%` }} /></div>
+            <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-line" aria-hidden><div className="bg-blue" style={{ width: `${(mix.earlyWins / Math.max(1, mix.fits)) * 100}%` }} /></div>
             <p className="num mt-2">{t(best.early.length ? 'mixText' : 'mixNoEarly', { n: whole(mix.mixes), a: whole(mix.earlyWins), b: whole(mix.fits) })}</p>
             <p className="num mt-2">{t('mixRange', { a: n1(mix.range[0]), b: n1(mix.range[2]) })} {t('mixSame', { a: whole(mix.samePlan), b: whole(mix.fits) })}</p>
           </>
@@ -105,7 +105,7 @@ export function StagesPanel({ project: p, house, plan, mix, stage, onStage, lock
 function Fix({ title, text, go }: { title: string; text: string; go?: () => void }) {
   const { t } = useT();
   return (
-    <li className="flex items-center justify-between gap-3 border-2 border-ink bg-card p-4">
+    <li className="flex items-center justify-between gap-3 rounded-xl border-2 border-ink bg-card p-4">
       <span><span className="num block font-display text-xl font-bold">{title}</span><span>{text}</span></span>
       {go && <button type="button" className="btn btn-main shrink-0" onClick={go}>{t('useThis')}</button>}
     </li>
@@ -155,7 +155,7 @@ export function AskBox({ facts }: { facts: string }) {
       <label className="font-display text-lg font-bold" htmlFor="ask">{t('askTitle')}</label>
       <textarea id="ask" className="field mt-2 min-h-20" maxLength={600} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('askPlaceholder')} />
       <button type="submit" className="btn btn-main mt-2" disabled={busy || !q.trim()}>{t(busy ? 'loading' : 'askGo')}</button>
-      <div aria-live="polite">{a && <div className="mt-3 border-l-4 border-blue bg-page p-3"><p className="whitespace-pre-line">{a.text}</p>{a.state === 'ok' && <p className="hint mt-2">{t('askNote')}</p>}</div>}</div>
+      <div aria-live="polite">{a && <div className="mt-3 rounded-r-lg border-l-4 border-blue bg-page p-3"><p className="whitespace-pre-line">{a.text}</p>{a.state === 'ok' && <p className="hint mt-2">{t('askNote')}</p>}</div>}</div>
     </form>
   );
 }
@@ -203,7 +203,7 @@ export function ChecksPanel({ project: p, house, plan, stage, locked }: View) {
       {familiar !== null && (
         <section className="mt-8 border-t border-line pt-5">
           <h2 className="text-xl">{t('realTitle')}</h2>
-          <div className="relative mt-4 h-2 bg-line" aria-hidden><span className="absolute -top-1.5 h-5 w-1.5 bg-blue" style={{ left: `calc(${familiar}% - 3px)` }} /></div>
+          <div className="relative mt-4 h-2 rounded-full bg-line" aria-hidden><span className="absolute -top-1.5 h-5 w-1.5 rounded-full bg-blue" style={{ left: `calc(${familiar}% - 3px)` }} /></div>
           <p className="mt-3">{t('realText', { n: whole(REAL_HOMES), p: familiar })}</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">{odd.map((x) => <li key={x.id}>{t(x.rank! >= 90 ? 'realBig' : 'realSmall', { room: partName(t, p, x.id), p: x.rank! >= 90 ? x.rank! : 100 - x.rank! })}</li>)}</ul>
           <p className="hint mt-2">{t('realNote')}</p>
@@ -236,7 +236,7 @@ export function CostsPanel({ project: p }: { project: Project }) {
     <div className="p-5">
       <h2 className="text-xl">{t('costsTitle')}</h2>
       <p className="mt-2">{t('costsText')} <a className="text-blue underline underline-offset-4" href={SOURCE.url} target="_blank" rel="noreferrer">cs.cp.gov.lk</a></p>
-      {p.sample && <p className="mt-3 border-l-4 border-sun bg-page p-3">{t('costsSample')}</p>}
+      {p.sample && <p className="mt-3 rounded-r-lg border-l-4 border-sun bg-page p-3">{t('costsSample')}</p>}
       <p className="num mt-4 font-display text-3xl font-bold">{lakhs(t, total)}</p>
       <p className="num text-soft">{t('perSqft', { n: whole((total * 1e5) / Math.max(1, sqft)) })}</p>
       <ul className="rows mt-4 border-y border-line">
@@ -247,7 +247,7 @@ export function CostsPanel({ project: p }: { project: Project }) {
             <li key={id}>
               <button type="button" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)} className="w-full py-3 text-left hover:text-blue">
                 <span className="flex justify-between gap-3"><span className="font-semibold">{partName(t, p, id)}</span><span className="num">{lakhs(t, c.mid)}</span></span>
-                <span className="mt-1.5 block h-1.5 bg-page" aria-hidden><span className="block h-full bg-blue" style={{ width: `${(c.mid / Math.max(...ids.map((q) => sheet.cost[q].mid))) * 100}%` }} /></span>
+                <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-page" aria-hidden><span className="block h-full bg-blue" style={{ width: `${(c.mid / Math.max(...ids.map((q) => sheet.cost[q].mid))) * 100}%` }} /></span>
               </button>
               {open === id && (
                 <div className="overflow-x-auto pb-4">

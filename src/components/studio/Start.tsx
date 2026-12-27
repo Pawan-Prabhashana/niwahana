@@ -92,7 +92,7 @@ export function Start({ onNeeds, onPhoto, onOpen }: { onOpen: () => void; onNeed
         <label className="label mt-7" htmlFor="story">{t('storyLabel')}</label>
         <textarea id="story" className="field min-h-48 p-4 text-lg leading-relaxed" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('storyPlaceholder')} aria-describedby="privacy" />
         <p id="privacy" className="hint mt-1">{t('privacyNote')}</p>
-        {empty && <p role="alert" className="mt-3 border-l-4 border-clay bg-card p-3">{t('storyNothing')}</p>}
+        {empty && <p role="alert" className="mt-3 rounded-r-lg border-l-4 border-clay bg-card p-3">{t('storyNothing')}</p>}
         <div className="mt-5 flex flex-wrap gap-3">
           <button type="submit" className="btn btn-main min-w-44" disabled={busy || !text.trim()}>{t(busy ? 'storyReading' : 'storyRead')} <ArrowRight size={18} aria-hidden /></button>
           <SpeakButton lang={lang} onText={(s) => { if (!before.current) before.current = text; setText(s); }} />

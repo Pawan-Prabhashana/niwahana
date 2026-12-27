@@ -24,21 +24,30 @@ export function Report() {
     let gone = false;
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;left:-2000px;top:0;width:900px;height:620px';
+    el.setAttribute('aria-hidden', 'true');
     document.body.append(el);
-    void import('@/lib/three/scene').then(({ HouseScene }) => {
+    let stop = () => {};
+    void import('@/lib/three/scene').then(async ({ HouseScene }) => {
       if (gone) return;
-      const s = new HouseScene(el);
+      const s = new HouseScene(el, { quality: 'medium' });
+      if (s.weak) s.setQuality('low');
+      s.paused = true;
       const stageOf = plan.best?.stageOf ?? stagesFromDates(p);
       const n = Math.max(...Object.values(stageOf)) + 1;
       const out: string[] = [];
-      for (let stage = 0; stage < n; stage++) {
+      stop = () => s.dispose();
+      for (let stage = 0; stage < n && !gone; stage++) {
         s.update({ project: p, building: house.building, stage, stageOf, early: plan.best?.early ?? [], highlight: true, future: true, roof: true, hour: 10, month: 0 });
+        // Each picture waits for its own light and furniture.
+        await s.settled();
+        if (gone) return;
         out.push(s.picture());
+        setShots([...out]);
       }
       s.dispose();
-      setShots(out);
-    }).catch(() => {}).finally(() => el.remove());
-    return () => { gone = true; el.remove(); };
+      el.remove();
+    }).catch(() => el.remove());
+    return () => { gone = true; stop(); el.remove(); };
   }, [p, house, plan]);
   if (!ready || (p && house && !plan && !blocked.length)) return <p className="mx-auto max-w-xl grow px-5 py-20 text-soft">{t('loading')}</p>;
   if (!p || !house || !plan) return <div className="mx-auto max-w-xl grow px-5 py-20"><p className="text-lg">{t('plansNone')}</p><Link href="/plan" className="btn btn-main mt-6">{t('navPlan')}</Link></div>;

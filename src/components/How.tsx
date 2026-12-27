@@ -53,7 +53,7 @@ export function How({ ai }: { ai: boolean }) {
           <li>Hirudini and Yamada, “Dynamism of House Plans”, Buildings 14(2), 522, 2024.</li>
         </ul></section>
       </div>
-      <div className="bg-sand p-6"><h2 className="text-xl">{t('honestTitle')}</h2><p className="mt-2 max-w-[70ch]">{t('honestText')}</p></div>
+      <div className="rounded-2xl bg-sand p-6"><h2 className="text-xl">{t('honestTitle')}</h2><p className="mt-2 max-w-[70ch]">{t('honestText')}</p></div>
       <Link href="/plan" className="btn btn-main mt-8">{t('heroStart')}</Link>
     </div>
   );

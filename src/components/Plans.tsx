@@ -27,7 +27,7 @@ export function Plans() {
   return (
     <div className="mx-auto w-full max-w-4xl px-5 py-12">
       <div className="flex flex-wrap items-center justify-between gap-4"><h1 className="text-3xl">{t('plansTitle')}</h1><Link href="/plan?start=new" className="btn btn-main">{t('newPlan')}</Link></div>
-      {bad && <p role="alert" className="mt-6 border-l-4 border-clay bg-card p-3">{t('accFail')}</p>}
+      {bad && <p role="alert" className="mt-6 rounded-r-lg border-l-4 border-clay bg-card p-3">{t('accFail')}</p>}
       {!rows && !bad && <p className="mt-8 text-soft">{t('loading')}</p>}
       {rows && !rows.length && <p className="mt-8 text-lg text-soft">{t('plansNone')}</p>}
       <ul className="rows mt-8 border-y border-line empty:hidden">

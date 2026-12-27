@@ -45,7 +45,7 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label={title} className="m-auto w-[min(34rem,calc(100vw-2rem))] bg-card p-0 text-ink backdrop:bg-deep/60">
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label={title} className="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-2xl bg-card p-0 shadow-2xl text-ink backdrop:bg-deep/60 backdrop:backdrop-blur-sm">
       <div className="p-6">
         <div className="mb-4 flex items-start justify-between gap-4">
           <h2 className="text-2xl">{title}</h2>

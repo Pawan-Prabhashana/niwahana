@@ -99,6 +99,36 @@ for (const [width, height] of [[1190, 640], [1440, 900], [1920, 1080]])
       }
     });
 
+test('the map, room names, evening light and picture quality work', async ({ page }) => {
+  await sample(page);
+  const house = page.getByRole('region', { name: 'House' });
+  await house.getByRole('button', { name: 'Room names' }).click();
+  await expect(house.getByText('Living room 22.5 m²')).toBeVisible();
+  await house.getByRole('button', { name: 'Sunlight' }).click();
+  await house.getByRole('button', { name: 'Evening' }).click();
+  await expect(house.getByRole('slider', { name: 'Time of day' })).toHaveValue('18.5');
+  await house.getByRole('button', { name: 'Picture quality' }).click();
+  await house.getByRole('button', { name: 'Low' }).click();
+  await expect(house.getByRole('button', { name: 'Low' })).toHaveAttribute('aria-pressed', 'true');
+  await house.getByRole('button', { name: 'Picture quality' }).click();
+  await house.getByRole('button', { name: 'Walk inside' }).click();
+  const map = page.getByRole('navigation', { name: 'Map of the house' });
+  await map.getByRole('button', { name: 'Kitchen' }).click({ timeout: 20_000 });
+  await expect(page.getByText('You are in: Kitchen')).toBeVisible({ timeout: 20_000 });
+  await map.getByRole('button', { name: 'Living room' }).click();
+  await expect(page.getByText('You are in: Living room')).toBeVisible({ timeout: 20_000 });
+});
+
+test('the plan still opens when the browser blocks storage and background workers', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } });
+    window.Worker = class { constructor() { throw new Error('blocked'); } } as never;
+  });
+  await sample(page);
+  await page.getByRole('button', { name: '2D plan' }).click();
+  await expect(page.getByRole('button', { name: /^Bedroom 2, 3\.4/ })).toBeVisible();
+});
+
 test('full screen keeps every control, and the neighbourhood can be switched off', async ({ page }) => {
   await sample(page);
   const house = page.getByRole('region', { name: 'House' });

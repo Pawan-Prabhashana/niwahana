@@ -316,6 +316,10 @@ export function build(p: Project, stageOf?: Record<string, number>): Building {
       }
       const other = q.a === r.id ? q.b : q.a;
       if (other && isOpen(kindOf(other)!)) return 40 + len;
+      // A door needs open ground in front of it, not a narrow gap between two rooms.
+      const out = q.a === r.id ? 1 : -1;
+      const step: Rect = q.dir === 'h' ? { x: mid - 0.5, y: out > 0 ? q.line + 0.05 : q.line - 1, w: 1, d: 0.95 } : { x: out > 0 ? q.line + 0.05 : q.line - 1, y: mid - 0.5, w: 0.95, d: 1 };
+      if (rooms.some((o) => o.floor === 0 && !isOpen(o.kind) && overlap(o, step) > 0.02)) return 0.05;
       const toRoad = q.dir === 'h' && q.a === r.id;
       return (toRoad ? 20 : hiddenBy(stairs, q) ? 0.1 : 5) + len;
     };

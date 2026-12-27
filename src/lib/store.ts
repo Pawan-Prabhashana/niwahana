@@ -1,6 +1,6 @@
 'use client';
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Change } from './ai/schema';
 import { build, type Building } from './house/geometry';
 import { applyChanges, type Needs } from './house/changes';
@@ -10,7 +10,8 @@ import { sampleProject } from './house/sample';
 import { ProjectSchema } from './house/schema';
 import type { Project } from './house/types';
 import type { Fixes, PlanResult, PriceMix, SearchStats } from './planner/engine';
-import type { WorkerRequest } from './planner/worker';
+import type { WorkerRequest } from './planner/answer';
+import { storage } from './storage';
 
 export interface PlanState {
   best: PlanResult | null;
@@ -59,16 +60,23 @@ interface Store {
 }
 
 let worker: Worker | null = null;
+let blockedWorker = false;
 let job = 0;
 let layoutJob = 0;
 
 function run(message: WorkerRequest) {
-  if (!worker) {
-    worker = new Worker(new URL('./planner/worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent) => receive(e.data);
-    worker.onerror = () => useStore.setState({ busy: false, drawing: false, failed: true });
+  if (!worker && !blockedWorker) {
+    try {
+      worker = new Worker(new URL('./planner/worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent) => receive(e.data);
+      worker.onerror = () => useStore.setState({ busy: false, drawing: false, failed: true });
+    } catch {
+      blockedWorker = true;
+    }
   }
-  worker.postMessage(message);
+  if (worker) return worker.postMessage(message);
+  // Without workers the page does the work itself. It may stop for a moment, but the plan is the same.
+  void import('./planner/answer').then(({ answer }) => answer(message, (m) => receive(m as Parameters<typeof receive>[0]))).catch(() => useStore.setState({ busy: false, drawing: false, failed: true }));
 }
 
 function receive(m: { id: number; type: string } & Record<string, never>) {
@@ -162,6 +170,7 @@ export const useStore = create<Store>()(
     }),
     {
       name: 'niwahana-plan',
+      storage: createJSONStorage(() => storage),
       version: 1,
       // Only the family's own data is kept on the device. Everything else is worked out again.
       partialize: (s) => ({ project: s.project, savedId: s.savedId, dirty: s.dirty }),
@@ -179,7 +188,11 @@ export function loadSaved() {
   if (!project) return;
   const ok = ProjectSchema.safeParse(project);
   if (!ok.success) return useStore.setState({ project: null, savedId: null });
-  useStore.setState(derive(ok.data));
+  try {
+    useStore.setState(derive(ok.data));
+  } catch {
+    return useStore.setState({ project: null, savedId: null });
+  }
   replan();
 }
 

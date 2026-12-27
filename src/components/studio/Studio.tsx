@@ -118,8 +118,8 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
   const viewer = (
     <section ref={screen} aria-label={t('tabHouse')} className={`flex min-h-0 min-w-0 flex-col bg-page ${full ? 'fixed inset-0 z-50' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card px-3 py-2">
-        <div role="group" aria-label={t('tabHouse')} className="flex">
-          {([['3d', 'view3d'], ['2d', 'view2d'], ['walk', 'viewWalk']] as [View, Key][]).map(([v, k]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => s.setView(v)} className="min-h-10 border border-blue px-3.5 font-semibold text-blue not-first:border-l-0 hover:bg-sky aria-pressed:bg-blue aria-pressed:text-white">{t(k)}</button>)}
+        <div role="group" aria-label={t('tabHouse')} className="flex gap-1 rounded-xl bg-page p-1">
+          {([['3d', 'view3d'], ['2d', 'view2d'], ['walk', 'viewWalk']] as [View, Key][]).map(([v, k]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => s.setView(v)} className="min-h-9 rounded-lg px-3.5 font-semibold text-soft transition-colors hover:text-ink aria-pressed:bg-white aria-pressed:text-blue aria-pressed:shadow-sm">{t(k)}</button>)}
         </div>
         <div className="flex">
           <FullButton full={full} onClick={toggleFull} className={tool} />
@@ -131,7 +131,7 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
         {building && view !== '2d' && <HouseView project={p} building={building} stage={at} stageOf={stageOf} early={early} walking={view === 'walk'} onWalk={(on) => s.setView(on ? 'walk' : '3d')} label={label} />}
         {building && view === '2d' && (
           <div className="flex h-full flex-col">
-            {hasUp && <div className="absolute left-3 top-3 z-10 flex" role="group" aria-label={t('editingFloor')}>{([0, 1] as const).map((f) => <button key={f} type="button" aria-pressed={showFloor === f} onClick={() => setFloor(f)} className="min-h-10 bg-white px-3 font-semibold shadow-sm aria-pressed:bg-navy aria-pressed:text-white">{t(f ? 'upperFloor' : 'groundFloor')}</button>)}</div>}
+            {hasUp && <div className="glass absolute left-3 top-3 z-10 flex gap-1 p-1" role="group" aria-label={t('editingFloor')}>{([0, 1] as const).map((f) => <button key={f} type="button" aria-pressed={showFloor === f} onClick={() => setFloor(f)} className="min-h-9 rounded-md px-3 font-semibold aria-pressed:bg-navy aria-pressed:text-white">{t(f ? 'upperFloor' : 'groundFloor')}</button>)}</div>}
             <div className="min-h-0 grow p-3"><Plan2D project={p} building={building} floor={showFloor} stage={at} stageOf={stageOf} selected={s.selected} label={label}
               onSelect={(id) => { s.select(id); if (id) { setLeft('rooms'); if (!wide) setPhone('rooms'); } }}
               onChange={(r, done) => s.edit((q) => ({ ...q, sample: false, rooms: q.rooms.map((x) => (x.id === r.id ? r : x)) }), { quiet: !done })} /></div>
@@ -164,7 +164,7 @@ function Workspace({ account, onNew }: { account: 'off' | 'out' | 'in'; onNew: (
         </div>
       ) : (
         <>
-          <div className="grid h-[58dvh] min-h-[24rem]">{viewer}</div>
+          <div className={`grid min-h-[24rem] ${view === 'walk' ? 'h-[82dvh]' : 'h-[62dvh]'}`}>{viewer}</div>
           <div className="sticky top-0 z-20"><Tabs label={t('tabStages')} tabs={[...rights, ...lefts]} value={phone} onChange={setPhone} /></div>
           <div role="tabpanel" id={`panel-${phone}`} aria-labelledby={`tab-${phone}`} className="min-h-96 grow bg-card">{panel(phone)}</div>
         </>

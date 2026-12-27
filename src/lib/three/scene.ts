@@ -1,12 +1,20 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { area, boundsOf, type Building, existsAt, FLOOR_1, isOpen, type Opening, type Rect, type Wall, WALL, ridgeOf, roofHeight, underSlab } from '../house/geometry';
-import { type Furniture, furnish, tourPath, type TourPoint } from '../house/furnish';
-import { type Project, type Room, SLAB_ID } from '../house/types';
+import { type Building, existsAt, FLOOR_1 } from '../house/geometry';
+import { tourPath, type TourPoint } from '../house/furnish';
+import { type Project, SLAB_ID } from '../house/types';
 import { sunAt, sunVector } from '../house/sun';
-import { neighbours, skyDome } from './neighbours';
-import { textures } from './textures';
+import { fan } from './dress';
+import { grove, lawn, neighbourhood } from './garden';
+import { BODY, GROUND, Walker, type Solid } from '../house/walk';
+import { HouseMaker, type Placed } from './house';
+import { Kit } from './kit';
+import { type Daylight, shine, SIDES } from './light/bake';
+import type { Answer, Ask } from './light/bake.worker';
+import { Materials } from './materials';
+import { Models } from './models';
+import { Post } from './post';
+import { daylight, openSky, Sky } from './sky';
 
 export interface SceneState {
   project: Project;
@@ -15,7 +23,7 @@ export interface SceneState {
   stage: number;
   stageOf: Record<string, number>;
   early: string[];
-  /** Colour new work yellow and removed work red. */
+  /** Colour new work yellow. */
   highlight: boolean;
   /** Dashed boxes for rooms that come later. */
   future: boolean;
@@ -27,78 +35,197 @@ export interface SceneState {
 }
 
 export type ViewMode = 'orbit' | 'walk' | 'tour';
-
-const GROUND = -0.3;
-const EYE = 1.55;
-const COLOR = { wall: '#f7f0e0', inner: '#faf6ec', base: '#9a9c96', door: '#74452a', frame: '#fbfaf6', glass: '#33474f', new: '#f2b33d', later: '#1f5fae', slab: '#cfd2cb', rail: '#4a5452', gone: '#c8452f' };
-
-interface Solid extends Rect {
-  z0: number;
-  z1: number;
+export type Quality = 'auto' | 'high' | 'medium' | 'low';
+export interface Place {
+  x: number;
+  y: number;
+  /** Direction of view on the plan, in radians. 0 looks to the rear and it grows anticlockwise. */
+  yaw: number;
+  floor: 0 | 1;
 }
+
+interface Tier {
+  /** Most pixels to draw per frame. */
+  pixels: number;
+  ratio: number;
+  shadow: number;
+  post: boolean;
+  samples: number;
+  shade: number;
+  mirror: boolean;
+  grass: number;
+  fine: number;
+  rays: number;
+}
+const TIERS: Record<Exclude<Quality, 'auto'>, Tier> = {
+  high: { pixels: 3.8e6, ratio: 2, shadow: 4096, post: true, samples: 4, shade: 14, mirror: true, grass: 16000, fine: 0.95, rays: 112 },
+  medium: { pixels: 2e6, ratio: 1.5, shadow: 2048, post: true, samples: 4, shade: 9, mirror: false, grass: 6000, fine: 1.25, rays: 64 },
+  low: { pixels: 1.1e6, ratio: 1, shadow: 2048, post: false, samples: 4, shade: 0, mirror: false, grass: 0, fine: 1.7, rays: 40 },
+};
+
+/** How bright a finished picture is. */
+const KEY = 5.8;
+const EYE = 1.55;
+const ORBIT_FOV = 30;
+const WALK_FOV = 66;
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
 /** Draws the house and lets people walk in it. It knows nothing about React. */
 export class HouseScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(32, 1, 0.05, 300);
+  private camera = new THREE.PerspectiveCamera(ORBIT_FOV, 1, 0.06, 420);
   private orbit: OrbitControls;
+  private mats: Materials;
+  private models: Models;
+  private sky: Sky;
+  private post!: Post;
+  private tier: Tier = TIERS.medium;
+  private level: Exclude<Quality, 'auto'> = 'medium';
+  private wish: Quality = 'auto';
+  private scale = 1;
+  /** Drawn by the processor, without a graphics card. */
+  private soft = false;
+
   private house = new THREE.Group();
-  private land = new THREE.Group();
-  private lane: THREE.Group | null = null;
+  private fresh = new THREE.Group();
+  private later = new THREE.Group();
+  private lane = new THREE.Group();
+  private laneKit: Kit | null = null;
   private laneKey = '';
-  private dome: THREE.Group | null = null;
-  private sun = new THREE.DirectionalLight('#fff3dc', 2.6);
-  private sky = new THREE.HemisphereLight('#eaf3f7', '#b9b08e', 1.5);
-  private state: SceneState | null = null;
+  /** Houses along the lane, and the poles with their wires. */
+  private lots = new Map<string, THREE.Group>();
+  private laneTrees: THREE.Group | null = null;
+  private lanePlants: ReturnType<typeof neighbourhood> = [];
+  private grass: THREE.InstancedMesh | null = null;
+  private fans: THREE.InstancedMesh[] = [];
+  private floorShade: THREE.Mesh;
+  private ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private sun = new THREE.DirectionalLight('#ffffff', 1);
+
+  private kit: Kit | null = null;
+  private placed: Placed[] = [];
   private solids: Solid[] = [];
-  private mats = new Map<string, THREE.Material>();
+  private day: Daylight;
+  private far = openSky(daylight({ height: 50, bearing: 0 }, [0, 1, 0]));
+  private light: { sh: Float32Array; bad: Uint8Array } | null = null;
+  private worker: Worker | null = null;
+  private asked = 0;
+  private answered = 0;
+  private question: Omit<Extract<Ask, { type: 'house' }>, 'id' | 'day'> | null = null;
+  private keyNow = '';
+  private inWorker = '';
+  private saved = new Map<string, Answer & { w: number; h: number }>();
+  private pictures: THREE.DataTexture | null = null;
+  private waiters: (() => void)[] = [];
+
+  private state: SceneState | null = null;
+  private houseKey = '';
   private mode: ViewMode = 'orbit';
   private me = { x: 0, y: 0, z: GROUND, yaw: 0, pitch: -0.05 };
+  private speed = { f: 0, r: 0 };
+  private look = { yaw: 0, pitch: 0 };
   private keys = new Set<string>();
   private stick = { x: 0, y: 0 };
-  private drag: { id: number; x: number; y: number } | null = null;
+  private drag: { id: number; x: number; y: number; far: number; t: number } | null = null;
   private tour: { path: TourPoint[]; i: number; hold: number } = { path: [], i: 0, hold: 0 };
+  private route: { x: number; y: number }[] = [];
+  private fly: { p: THREE.Vector3; q: THREE.Quaternion; fov: number; t: number; long: number } | null = null;
+  private rise = 1;
+  private exposure = 0.3;
   private frame = 0;
-  private dirty = true;
+  private dirty = 3;
   private last = 0;
-  private landKey = '';
+  private slow = { n: 0, ms: 0 };
+  private mirror: { target: THREE.WebGLRenderTarget; camera: THREE.PerspectiveCamera } | null = null;
   private observer: ResizeObserver;
   private stops: (() => void)[] = [];
+  private gone = false;
+  private calm: boolean;
+  /** Set while the house is scrolled out of sight. */
+  paused = false;
+  private spin = 0;
+  private told = { x: 0, y: 0, yaw: 9 };
+  private roomNow: string | null = null;
   onRoom?: (id: string | null) => void;
   onMode?: (m: ViewMode) => void;
-  private roomNow: string | null = null;
+  /** Tells where the person stands, for the small map. */
+  onPlace?: (p: Place | null) => void;
+  /** Called after each drawn frame, so labels can follow the house. */
+  onFrame?: () => void;
+  onQuality?: (q: Exclude<Quality, 'auto'>) => void;
+  onReady?: () => void;
+  /** The daylight is being worked out again. */
+  onBusy?: (busy: boolean) => void;
+  private busy = false;
 
-  constructor(private host: HTMLElement, private clear3d = false) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: clear3d, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  /** `turning` slowly circles the house, for the front page. `shift` moves it aside, as a part of the width. */
+  constructor(private host: HTMLElement, private o: { turning?: boolean; quality?: Quality; shift?: number } = {}) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = this.renderer.domElement;
-    el.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
-    el.tabIndex = 0;
+    el.style.cssText = `display:block;width:100%;height:100%;touch-action:${o.turning ? 'pan-y' : 'none'};outline:none`;
+    if (!o.turning) el.tabIndex = 0;
     host.append(el);
-    this.scene.add(this.sky, this.sun, this.sun.target, this.land, this.house);
+    this.mats = new Materials(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), () => (this.dirty = Math.max(this.dirty, 2)));
+    this.mats.onReady = () => this.check();
+    this.models = new Models(this.mats, () => this.plant());
+    this.sky = new Sky(this.renderer);
+    this.day = daylight({ height: 50, bearing: 0 }, [0, 1, 0]);
+
+    this.floorShade = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16, color: '#2c3a45' }));
+    this.floorShade.position.y = GROUND - 0.56;
+    this.floorShade.receiveShadow = true;
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false }));
+    this.ring.visible = false;
+    this.house.add(this.fresh);
+    this.scene.add(this.sky.mesh, this.sun, this.sun.target, this.house, this.later, this.lane, this.floorShade, this.ring);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.bias = -0.00015;
+    this.sun.shadow.normalBias = 0.018;
+
     this.orbit = new OrbitControls(this.camera, el);
     this.orbit.enableDamping = true;
-    this.orbit.maxPolarAngle = 1.45;
-    this.orbit.minDistance = 8;
-    this.orbit.maxDistance = 70;
-    this.orbit.addEventListener('change', () => (this.dirty = true));
-    const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, k: K, f: (e: WindowEventMap[K]) => void, o?: AddEventListenerOptions) => {
-      t.addEventListener(k, f as EventListener, o);
+    this.orbit.dampingFactor = 0.07;
+    this.orbit.maxPolarAngle = 1.5;
+    this.orbit.minDistance = 6;
+    this.orbit.maxDistance = 75;
+    this.orbit.autoRotate = !!o.turning && !this.calm;
+    this.orbit.autoRotateSpeed = 0.35;
+    if (o.turning) this.orbit.enableZoom = this.orbit.enablePan = false;
+    this.orbit.addEventListener('change', () => (this.dirty = Math.max(this.dirty, 1)));
+    this.orbit.addEventListener('start', () => (this.fly = null));
+
+    this.listen(el);
+    this.setQuality(o.quality ?? 'auto');
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    try {
+      this.worker = new Worker(new URL('./light/bake.worker.ts', import.meta.url), { type: 'module' });
+      this.worker.onmessage = (e: MessageEvent<Answer>) => this.heard(e.data);
+      this.worker.onerror = () => this.plain();
+    } catch {
+      this.worker = null;
+    }
+    this.tick(0);
+  }
+
+  private listen(el: HTMLCanvasElement) {
+    const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, k: K, f: (e: WindowEventMap[K]) => void) => {
+      t.addEventListener(k, f as EventListener);
       this.stops.push(() => t.removeEventListener(k, f as EventListener));
     };
     on(window, 'keydown', (e) => {
-      if (this.mode === 'orbit' || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (this.mode === 'orbit' || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')) return;
       const k = e.key.toLowerCase();
-      if (k === 'escape') return this.setMode('orbit');
+      if (k === 'escape') return document.fullscreenElement ? undefined : this.setMode('orbit');
       if (!['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) return;
       if (this.mode === 'tour') this.setMode('walk', true);
+      this.route = [];
       this.keys.add(k);
       e.preventDefault();
     });
@@ -107,102 +234,204 @@ export class HouseScene {
     on(el, 'pointerdown', (e) => {
       if (this.mode === 'orbit') return;
       if (this.mode === 'tour') this.setMode('walk', true);
-      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      el.setPointerCapture(e.pointerId);
+      if (this.drag) return;
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, t: performance.now() };
+      try { el.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
     });
     on(el, 'pointermove', (e) => {
-      if (!this.drag || this.drag.id !== e.pointerId) return;
-      this.me.yaw -= (e.clientX - this.drag.x) * 0.005;
-      this.me.pitch = Math.max(-1.2, Math.min(1.2, this.me.pitch - (e.clientY - this.drag.y) * 0.004));
+      if (this.mode === 'orbit') return;
+      if (!this.drag) return void (e.pointerType === 'mouse' && this.point(e.clientX, e.clientY));
+      if (this.drag.id !== e.pointerId) return;
+      const [dx, dy] = [e.clientX - this.drag.x, e.clientY - this.drag.y];
+      this.drag.far += Math.hypot(dx, dy);
+      if (this.drag.far > 5) this.ring.visible = false;
+      this.look.yaw += dx * 0.0042;
+      this.look.pitch += dy * 0.0036;
       this.drag.x = e.clientX;
       this.drag.y = e.clientY;
     });
-    on(el, 'pointerup', () => (this.drag = null));
+    on(el, 'pointerup', (e) => {
+      const d = this.drag;
+      if (!d || d.id !== e.pointerId) return;
+      this.drag = null;
+      if (d.far < 7 && performance.now() - d.t < 500 && this.mode === 'walk') this.walkTo(e.clientX, e.clientY);
+    });
     on(el, 'pointercancel', () => (this.drag = null));
-    this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(host);
-    this.resize();
-    this.tick(0);
+    on(el, 'pointerleave', () => !this.route.length && (this.ring.visible = false));
+    const lost = (e: Event) => e.preventDefault();
+    el.addEventListener('webglcontextlost', lost);
+    this.stops.push(() => el.removeEventListener('webglcontextlost', lost));
   }
 
   dispose() {
+    this.gone = true;
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
     this.stops.forEach((f) => f());
+    this.worker?.terminate();
     this.orbit.dispose();
     this.clear(this.house);
-    this.clear(this.land);
-    for (const g of [this.lane, this.dome]) if (g) this.drop(g);
-    this.mats.forEach((m) => m.dispose());
+    this.clear(this.later, true);
+    this.clear(this.lane);
+    this.grass?.geometry.dispose();
+    (this.grass?.material as THREE.Material | undefined)?.dispose();
+    this.floorShade.geometry.dispose();
+    (this.floorShade.material as THREE.Material).dispose();
+    this.ring.geometry.dispose();
+    this.ring.material.dispose();
+    this.pictures?.dispose();
+    this.models.dispose();
+    this.mats.dispose();
+    this.sky.dispose();
+    this.post?.dispose();
+    this.mirror?.target.dispose();
+    this.sun.shadow.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
+    this.waiters.forEach((f) => f());
+  }
+
+  // ---------------------------------------------------------------- quality
+
+  /** True on devices without a real graphics card, where a still picture serves people better. */
+  get weak() {
+    return this.soft;
+  }
+
+  /** Auto starts from what the device seems able to do, then adjusts to how fast it really draws. */
+  setQuality(q: Quality) {
+    this.wish = q;
+    this.scale = 1;
+    this.apply(q === 'auto' ? this.guess() : q);
+  }
+  private guess(): Exclude<Quality, 'auto'> {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+    this.soft = /swiftshader|llvmpipe|software|basic render/i.test(name);
+    if (this.soft) return 'low';
+    const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
+    if (memory <= 3 || (navigator.hardwareConcurrency ?? 8) <= 3) return 'low';
+    return matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
+  }
+  private apply(q: Exclude<Quality, 'auto'>) {
+    const old = this.tier;
+    this.level = q;
+    this.proven = false;
+    this.tier = TIERS[q];
+    this.post?.dispose();
+    this.post = new Post(this.renderer, this.tier.post, this.soft ? 0 : this.tier.samples, this.tier.shade);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.sun.shadow.mapSize.set(this.tier.shadow, this.tier.shadow);
+    if (this.tier.mirror && !this.mirror) {
+      const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+      this.mirror = { target, camera: new THREE.PerspectiveCamera() };
+      this.mats.shared.uMirror.value = target.texture;
+    } else if (!this.tier.mirror && this.mirror) {
+      this.mirror.target.dispose();
+      this.mirror = null;
+      this.mats.shared.uMirrorOn.value = 0;
+    }
+    this.resize();
+    if (this.state && (old.fine !== this.tier.fine || old.grass !== this.tier.grass)) {
+      this.houseKey = '';
+      this.rebuild(false);
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.onQuality?.(q);
   }
 
   private resize() {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     // Full screen on a sharp display has very many pixels, so the detail is capped to keep walking smooth.
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1, Math.max(1, Math.sqrt(5e6 / (w * h)))));
+    const ratio = Math.min(this.tier.ratio, window.devicePixelRatio || 1, Math.sqrt(this.tier.pixels / (w * h))) * this.scale;
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
+    this.post?.size(w * ratio, h * ratio);
+    this.mirror?.target.setSize(Math.max(4, Math.round((w * ratio) / 2)), Math.max(4, Math.round((h * ratio) / 2)));
     this.camera.aspect = w / h;
+    if (this.o.shift) this.camera.setViewOffset(w, h, -w * this.o.shift, 0, w, h);
     this.camera.updateProjectionMatrix();
-    if (this.state && this.mode === 'orbit') this.frameHouse(false);
-    this.dirty = true;
+    if (this.state && this.mode === 'orbit' && !this.fly) this.frameHouse(false);
+    this.dirty = 3;
   }
+
+  // ---------------------------------------------------------------- state
 
   /** Plan metres to scene units. */
   private X = (x: number) => x - this.state!.project.plot.w / 2;
   private Z = (y: number) => y - this.state!.project.plot.d / 2;
+  private here = (id: string, stage = this.state!.stage) => existsAt(this.state!.project, id, stage, this.state!.stageOf);
 
   update(s: SceneState) {
-    const first = !this.state;
-    const plotChanged = !!this.state && (this.state.project.plot.w !== s.project.plot.w || this.state.project.plot.d !== s.project.plot.d);
+    const old = this.state;
+    const plotChanged = !!old && (old.project.plot.w !== s.project.plot.w || old.project.plot.d !== s.project.plot.d);
+    const grew = !!old && old.project === s.project && s.stage === old.stage + 1;
     this.state = s;
-    this.rebuild();
-    if (first || plotChanged) this.frameHouse(true);
-    if (this.mode === 'tour') this.startTour();
-    this.dirty = true;
+    if (!old || old.hour !== s.hour || old.month !== s.month || old.around !== s.around || old.project.plot.road !== s.project.plot.road || plotChanged) this.shineSun();
+    this.rebuild(grew);
+    if (!old || plotChanged) this.frameHouse(true);
+    if (this.mode === 'tour' && old?.stage !== s.stage) this.startTour();
+    else if (this.mode === 'walk' && this.solidAt()) this.enter();
+    this.dirty = 3;
   }
 
   /** The camera angle used in the proposal. */
   frameHouse(reset: boolean) {
-    const { w, d } = this.state!.project.plot;
+    if (!this.state) return;
+    const { w, d } = this.state.project.plot;
     const size = Math.max(w, d);
-    const far = (size * 2.12) / Math.min(1, this.camera.aspect * 0.8);
-    this.orbit.target.set(0, 1.1, 0);
-    const dir = reset ? new THREE.Vector3(0.78, 0.66, 1) : this.camera.position.clone().sub(this.orbit.target);
-    if (reset || this.mode === 'orbit') this.camera.position.copy(this.orbit.target).add(dir.normalize().multiplyScalar(Math.min(68, far)));
+    const far = (size * (this.o.turning ? 1.62 : 2.2)) / Math.min(1, this.camera.aspect * 0.8);
+    this.orbit.target.set(0, this.o.turning ? 0.9 : 0.7, 0);
+    const dir = reset ? new THREE.Vector3(0.78, this.o.turning ? 0.42 : 0.62, 1) : this.camera.position.clone().sub(this.orbit.target);
+    if (reset || this.mode === 'orbit') this.camera.position.copy(this.orbit.target).add(dir.normalize().multiplyScalar(Math.min(72, far)));
+    this.camera.lookAt(this.orbit.target);
     this.orbit.update();
-    this.dirty = true;
+    this.dirty = 3;
   }
 
   setMode(m: ViewMode, keepPlace = false) {
     const was = this.mode;
+    if (was === m && keepPlace) return;
+    const jump = (was === 'orbit') !== (m === 'orbit');
+    if (jump && !this.calm && this.state) this.fly = { p: this.camera.position.clone(), q: this.camera.quaternion.clone(), fov: this.camera.fov, t: 0, long: 1.5 };
     this.mode = m;
+    this.route = [];
+    this.keys.clear();
+    this.ring.visible = false;
+    this.speed = { f: 0, r: 0 };
+    this.look = { yaw: 0, pitch: 0 };
     this.orbit.enabled = m === 'orbit';
-    this.camera.fov = m === 'orbit' ? 32 : 68;
+    this.camera.fov = m === 'orbit' ? ORBIT_FOV : WALK_FOV;
     this.camera.updateProjectionMatrix();
-    if (this.state && (was === 'orbit') !== (m === 'orbit')) this.rebuild();
+    if (this.state && jump) this.rebuild(false);
     if (m === 'orbit') this.frameHouse(true);
     else if (!keepPlace) m === 'tour' ? this.startTour() : this.enter();
     if (m !== 'orbit') this.renderer.domElement.focus({ preventScroll: true });
     if (was !== m) this.onMode?.(m);
+    if (m === 'orbit') this.onPlace?.(null);
     this.setRoom(null);
-    this.dirty = true;
+    this.dirty = 3;
   }
 
   private enter() {
     const path = this.path();
     const p = path[0] ?? { x: this.state!.project.plot.w / 2, y: this.state!.project.plot.d - 0.5 };
     const q = path[1] ?? { x: p.x, y: p.y - 1 };
-    this.me = { x: p.x, y: p.y, z: GROUND, yaw: Math.atan2(-(q.x - p.x), -(q.y - p.y)), pitch: -0.02 };
+    const y = Math.min(this.state!.project.plot.d - 0.3, p.y);
+    this.me = { x: p.x, y, z: GROUND, yaw: Math.atan2(-(q.x - p.x), -(q.y - y)), pitch: 0.02 };
+    this.route = [];
   }
 
-  /** Jump into one room, looking along its longest side. */
+  /** Jump into one room, looking across it. */
   goTo(id: string) {
     const r = this.state?.project.rooms.find((q) => q.id === id);
-    if (!r) return;
+    if (!r || !this.here(id)) return;
     if (this.mode !== 'walk') this.setMode('walk');
+    this.route = [];
     // Stand where there is the most free floor, looking across the room.
     let best = { x: r.x + r.w / 2, y: r.y + r.d / 2, s: -9 };
     for (let i = 1; i < 6; i++)
@@ -214,113 +443,181 @@ export class HouseScene {
         const s = Math.hypot(x - (r.x + r.w / 2), y - (r.y + r.d / 2)) - (nearDoor ? 5 : 0);
         if (s > best.s) best = { x, y, s };
       }
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.d / 2;
+    const [cx, cy] = [r.x + r.w / 2, r.y + r.d / 2];
     this.me = { x: best.x, y: best.y, z: r.floor ? FLOOR_1 : 0, yaw: Math.atan2(-(cx - best.x), -(cy - best.y)), pitch: -0.12 };
-    this.dirty = true;
+    this.dirty = 3;
   }
 
   setStick(x: number, y: number) {
     this.stick = { x, y };
-    if (this.mode === 'tour' && (x || y)) this.setMode('walk', true);
+    if (x || y) {
+      this.route = [];
+      if (this.mode === 'tour') this.setMode('walk', true);
+    }
+  }
+
+  /** Where a point of the plan is on the screen, in parts of its width and height. Null when it is behind the camera. */
+  project(x: number, y: number, z: number): { x: number; y: number } | null {
+    if (!this.state) return null;
+    const v = new THREE.Vector3(this.X(x), z, this.Z(y)).project(this.camera);
+    return v.z > 1 ? null : { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  }
+
+  /** Waits until pictures, models and light are complete. */
+  settled(): Promise<void> {
+    return new Promise((done) => {
+      this.waiters.push(done);
+      this.check();
+    });
+  }
+  private check() {
+    if (this.gone || !this.state || this.mats.loading || this.models.loading || this.answered < this.asked) return;
+    this.onReady?.();
+    this.onReady = undefined;
+    const list = this.waiters;
+    this.waiters = [];
+    list.forEach((f) => f());
   }
 
   picture(): string {
-    this.renderer.render(this.scene, this.camera);
-    return this.renderer.domElement.toDataURL('image/png');
+    this.rise = 1;
+    this.fresh.scale.y = 1;
+    this.fresh.position.y = 0;
+    this.mats.shared.uLit.value = 1;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.adapt(1);
+    this.draw();
+    return this.renderer.domElement.toDataURL('image/jpeg', 0.93);
   }
 
   /** The house as a standard 3D file that other programs can open. */
   async exportModel(): Promise<Blob> {
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
-    const out = await new GLTFExporter().parseAsync(this.house, { binary: true });
+    const copy = new THREE.Group();
+    const plain = new Map<THREE.Material, THREE.Material>();
+    this.house.updateMatrixWorld(true);
+    this.house.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (o as THREE.InstancedMesh).isInstancedMesh) return;
+      const from = m.material as THREE.MeshStandardMaterial;
+      if (!plain.has(from)) plain.set(from, new THREE.MeshStandardMaterial({ name: from.name, color: from.color, map: from.map, normalMap: from.normalMap, normalScale: from.normalScale, roughness: from.roughness, metalness: from.metalness, transparent: from.transparent, opacity: from.opacity, side: from.side, alphaTest: from.alphaTest }));
+      const g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv']) if (m.geometry.attributes[k]) g.setAttribute(k, m.geometry.attributes[k]);
+      g.setIndex(m.geometry.index);
+      const c = new THREE.Mesh(g, plain.get(from));
+      c.name = from.name;
+      c.applyMatrix4(m.matrixWorld);
+      copy.add(c);
+    });
+    const out = await new GLTFExporter().parseAsync(copy, { binary: true, maxTextureSize: 512 });
+    plain.forEach((m) => m.dispose());
     return new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' });
   }
 
   // ---------------------------------------------------------------- building
 
-  private clear(g: THREE.Group) {
-    g.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-    });
-    g.clear();
+  private clear(g: THREE.Object3D, withMaterial = false) {
+    const list: THREE.Mesh[] = [];
+    g.traverse((o) => (o as THREE.Mesh).geometry && list.push(o as THREE.Mesh));
+    for (const m of list) {
+      m.geometry.dispose();
+      if (withMaterial) (m.material as THREE.Material).dispose();
+      (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose();
+      m.removeFromParent();
+    }
   }
 
-  /** Removes a group together with its own materials. */
-  private drop(g: THREE.Group) {
-    g.children.forEach((o) => ((o as THREE.Mesh).material as THREE.Material).dispose());
-    this.clear(g);
-    this.scene.remove(g);
-  }
-
-  private mat(key: string, make: () => THREE.Material): THREE.Material {
-    let m = this.mats.get(key);
-    if (!m) this.mats.set(key, (m = make()));
-    return m;
-  }
-  private paint = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
-    this.mat(`c${color}${JSON.stringify(extra)}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.92, ...extra }));
-  private tex = (name: keyof typeof textures, tint = '#ffffff') => this.mat(`t${name}${tint}`, () => new THREE.MeshStandardMaterial({ map: textures[name](), color: tint, roughness: 0.9 }));
-
-  private box(x: number, y: number, z: number, w: number, d: number, h: number, m: THREE.Material, to: THREE.Object3D = this.house, shadow = true) {
-    if (w <= 0 || d <= 0 || h <= 0) return;
-    const g = new THREE.BoxGeometry(w, h, d);
-    worldUv(g, this.X(x + w / 2), z + h / 2, this.Z(y + d / 2));
-    const b = new THREE.Mesh(g, m);
-    b.position.set(this.X(x + w / 2), z + h / 2, this.Z(y + d / 2));
-    b.castShadow = b.receiveShadow = shadow;
-    to.add(b);
-    return b;
-  }
-
-  /** A solid with a sloping top, made from its four bottom corners and a height for each corner. */
-  private prism(x0: number, x1: number, y0: number, y1: number, bottom: (x: number, y: number) => number, top: (x: number, y: number) => number, m: THREE.Material) {
-    const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-    const lo = c.map(([x, y]) => new THREE.Vector3(this.X(x), bottom(x, y), this.Z(y)));
-    const hi = c.map(([x, y]) => new THREE.Vector3(this.X(x), top(x, y), this.Z(y)));
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const quad = (a: THREE.Vector3, b: THREE.Vector3, e: THREE.Vector3, f: THREE.Vector3, flat: boolean) => {
-      for (const v of [a, b, e, a, e, f]) {
-        pos.push(v.x, v.y, v.z);
-        uv.push(...(flat ? [v.x, v.z] : [Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? v.x : v.z, v.y]));
-      }
-    };
-    quad(hi[3], hi[2], hi[1], hi[0], true);
-    quad(lo[0], lo[1], lo[2], lo[3], true);
-    quad(lo[1], lo[0], hi[0], hi[1], false);
-    quad(lo[2], lo[1], hi[1], hi[2], false);
-    quad(lo[3], lo[2], hi[2], hi[3], false);
-    quad(lo[0], lo[3], hi[3], hi[0], false);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, m);
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.house.add(mesh);
-  }
-
-  private here = (id: string, stage = this.state!.stage) => existsAt(this.state!.project, id, stage, this.state!.stageOf);
-  private isNew = (id: string) => this.state!.stage > 0 && this.state!.highlight && this.mode === 'orbit' && this.here(id) && !this.here(id, this.state!.stage - 1);
-
-  private rebuild() {
-    this.clear(this.house);
-    this.solids = [];
-    const { project: p, building: b } = this.state!;
-    this.drawLand();
-    const rooms = p.rooms.filter((r) => this.here(r.id));
-    const slabHere = !!p.slab && this.here(SLAB_ID);
-    for (const r of rooms) this.drawFloor(r);
-    for (const w of b.walls) this.drawWall(w, slabHere);
-    if (slabHere) this.drawSlab();
-    if (this.state!.roof || this.mode !== 'orbit') this.drawRoofs(rooms, slabHere);
-    for (const r of rooms) if (!isOpen(r.kind) || r.kind === 'veranda') for (const f of furnish(r, b)) this.drawItem(f, r);
-    if (this.state!.future && this.mode === 'orbit') this.drawFuture(slabHere);
+  private rebuild(grew: boolean) {
+    const s = this.state!;
+    const walk = this.mode !== 'orbit';
+    const roof = s.roof || walk;
+    const { rooms, slab, plot, finish } = s.project;
+    const key = JSON.stringify([rooms.map((r) => [r.id, r.kind, r.x, r.y, r.w, r.d, r.floor, this.here(r.id), this.here(r.id, s.stage - 1)]), slab && [slab.over, slab.stairs, this.here(SLAB_ID), this.here(SLAB_ID, s.stage - 1)], plot.w, plot.d, finish, s.early, s.highlight, s.future, roof, walk, s.stage > 0, this.level]);
     this.drawAround();
-    this.light();
-    this.dirty = true;
+    if (key === this.houseKey) return this.askDay();
+    this.houseKey = key;
+    this.clear(this.house);
+    this.clear(this.later, true);
+    this.house.add(this.fresh);
+    this.fans = [];
+    const front = this.path()[0];
+    const kit = new Kit(this.mats, this.tier.fine);
+    const maker = new HouseMaker(kit, { ...s, roof, walk });
+    maker.make(front);
+    this.kit = kit;
+    this.solids = maker.solids;
+    this.legs = null;
+    this.placed = maker.placed;
+    this.mats.shared.uRooms.value.forEach((v, i) => {
+      const r = rooms.filter((q) => this.here(q.id))[i];
+      const m = 0.17;
+      r ? v.set(this.X(r.x) - m, this.Z(r.y) - m, this.X(r.x + r.w) + m, this.Z(r.y + r.d) + m) : v.set(9999, 9999, -9999, -9999);
+    });
+    if (s.future && maker.later.children.length) this.later.add(...maker.later.children);
+    const plan = kit.plan(1024, 2048);
+    this.question = { type: 'house', ...plan, lamps: maker.lamps, rays: this.tier.rays };
+    const layer = (l: string) => (l === 'fresh' ? this.fresh : this.house);
+    kit.meshes(this.house, layer);
+    this.placeModels();
+    for (const f of maker.fans) {
+      const mesh = new THREE.InstancedMesh(fan().blades, this.mats.get('blade'), 1);
+      mesh.userData = { place: f, zone: f.zone };
+      mesh.geometry.setAttribute('gi', new THREE.BufferAttribute(new Float32Array(mesh.geometry.attributes.position.count * 3).fill(0.5), 3));
+      mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(f.x, f.y, f.z));
+      layer(f.layer).add(mesh);
+      this.fans.push(mesh);
+    }
+    this.growGrass(maker.grassy(front));
+    this.keyNow = key;
+    this.rise = grew && !this.calm ? 0 : 1;
+    this.fresh.scale.y = Math.max(0.001, this.rise);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.askDay();
+    this.dirty = 3;
+  }
+
+  private growGrass(ok: (x: number, z: number) => boolean) {
+    if (this.grass) {
+      this.grass.removeFromParent();
+      this.grass.geometry.dispose();
+      (this.grass.material as THREE.Material).dispose();
+      this.grass.dispose();
+      this.grass = null;
+    }
+    if (!this.tier.grass) return;
+    const { w, d } = this.state!.project.plot;
+    this.grass = lawn(this.mats, ok, w, d, GROUND, Math.round((this.tier.grass * w * d) / 250));
+    this.scene.add(this.grass);
+  }
+
+  private placeModels() {
+    const left: Placed[] = [];
+    for (const q of this.placed) {
+      const src = this.models.get(q.n);
+      if (src) this.kit!.model(src, q.m, q.zone, q.layer === 'fresh' ? this.fresh : this.house);
+      else left.push(q);
+    }
+    this.placed = left;
+  }
+  /** Models have arrived. */
+  private plant() {
+    if (this.gone) return;
+    if (this.kit) {
+      this.placeModels();
+      this.spread();
+    }
+    this.plantLane();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = 3;
+    this.check();
+  }
+
+  private plantLane() {
+    if (this.laneTrees || !this.lanePlants.length) return;
+    if (!this.models.get('tree-a') || !this.models.get('bush')) return;
+    this.laneTrees = grove(this.models, this.lanePlants, (n) => new THREE.BufferAttribute(new Float32Array(n.count * 3), 3));
+    this.lane.add(this.laneTrees);
+    this.lightLane();
   }
 
   private drawAround() {
@@ -330,432 +627,179 @@ export class HouseScene {
       const gate = this.path()[0]?.x ?? plot.w / 2;
       const key = [plot.w, plot.d, gate].join();
       if (key !== this.laneKey) {
-        if (this.lane) this.drop(this.lane);
-        this.lane = neighbours(plot, this.X(gate), GROUND);
+        this.clear(this.lane);
+        this.lane.clear();
+        this.laneTrees = null;
         this.laneKey = key;
-        this.scene.add(this.lane);
+        this.laneKit = new Kit(this.mats, 1);
+        this.laneKit.zone('out', [-1, 0, -1], [1, 2, 1], 2);
+        this.lanePlants = neighbourhood(this.laneKit, plot, this.X(gate), GROUND);
+        this.lots.clear();
+        this.laneKit.meshes(this.lane, (l) => {
+          if (!l) return this.lane;
+          let g = this.lots.get(l);
+          if (!g) {
+            this.lots.set(l, (g = new THREE.Group()));
+            this.lane.add(g);
+          }
+          return g;
+        });
+        this.lightLane();
+        this.plantLane();
+        this.renderer.shadowMap.needsUpdate = true;
       }
-      if (!this.dome) this.scene.add((this.dome = skyDome()));
     }
-    if (this.lane) this.lane.visible = on;
-    if (this.dome) this.dome.visible = on;
+    if (this.lane.visible !== on) this.renderer.shadowMap.needsUpdate = true;
+    this.lane.visible = on;
+    this.floorShade.visible = !on;
   }
 
-  private light() {
+  // ---------------------------------------------------------------- light
+
+  private shineSun() {
     const s = this.state!;
     const sun = sunAt(s.month, s.hour);
-    const [x, y, z] = sunVector({ ...sun, height: Math.max(3, sun.height) }, s.project.plot.road);
-    const day = Math.max(0, Math.min(1, (sun.height + 4) / 24));
-    this.sun.position.set(x * 45, z * 45, y * 45);
-    this.sun.intensity = sun.height <= 0 ? 0 : (1 + 1.5 * day) * (this.mode === 'orbit' ? 1 : 0.45);
-    this.sun.color.set('#ffb36b').lerp(new THREE.Color('#fff6e6'), day);
-    this.sky.intensity = (this.mode === 'orbit' ? 1.75 : 2.75) * (0.4 + 0.6 * day);
-    this.sky.groundColor.set(this.mode === 'orbit' ? '#c9c2a4' : '#e9dfcc');
-    const size = Math.max(s.project.plot.w, s.project.plot.d) * 0.8;
-    Object.assign(this.sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 1, far: 100 });
+    const [x, y, z] = sunVector(sun, s.project.plot.road);
+    this.day = daylight(sun, [x, z, y]);
+    const { dir, sun: c } = this.day;
+    this.sun.position.set(dir[0] * 60, Math.max(0.03, dir[1]) * 60, dir[2] * 60);
+    this.sun.color.setRGB(c[0], c[1], c[2]);
+    this.sun.visible = c[0] > 0.02;
+    const size = Math.hypot(s.project.plot.w, s.project.plot.d) / 2 + (s.around ? 3.5 : 0.5);
+    Object.assign(this.sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 5, far: 130 });
     this.sun.shadow.camera.updateProjectionMatrix();
-    const night = new THREE.Color('#5c7089');
-    const back = this.mode === 'orbit' ? '#eef1ed' : '#cfe4ee';
-    const tone = night.lerp(new THREE.Color(s.around ? '#dcebef' : back), 0.25 + 0.75 * day);
-    this.scene.background = this.clear3d ? null : tone;
-    // Distance fades into the sky, so the lane has no visible end.
-    this.scene.fog = s.around ? new THREE.Fog(tone, this.mode === 'orbit' ? 70 : 38, this.mode === 'orbit' ? 230 : 185) : null;
-    if (this.dome) {
-      const tint = new THREE.Color('#8b93b8').lerp(new THREE.Color(sun.height < 14 && sun.height > 0 ? '#ffe2c8' : '#ffffff'), 0.2 + 0.8 * day);
-      this.dome.children.forEach((o) => ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).color.copy(tint));
-    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.far = openSky(this.day);
+    this.mats.shared.uOpenSky.value = this.far.open;
+    this.mats.glow(this.day.lamps);
+    const total = this.outside();
+    this.scene.environment = this.sky.set(this.day, s.around ? 0 : 0.55 * total);
+    const h = this.day.horizon.map((v, i) => v * 0.7 + this.day.zenith[i] * 0.2);
+    this.scene.fog = s.around ? new THREE.Fog(new THREE.Color().setRGB(h[0], h[1], h[2]), 45, 270) : null;
+    this.lightLane();
+    this.dirty = 3;
+  }
+  /** How bright a level surface in the open is. */
+  private outside() {
+    const { sun, dir } = this.day;
+    return Math.max(0.03, this.far.open * 1.1 + (sun[0] * 0.3 + sun[1] * 0.6 + sun[2] * 0.1) * Math.max(0.25, dir[1]) * 0.9);
   }
 
-  private drawLand() {
-    const { project: p, building: b } = this.state!;
-    const front = this.path()[0];
-    const key = [p.plot.w, p.plot.d, front?.x, front?.y, b.bounds.x, b.bounds.y, b.bounds.w, b.bounds.d, b.stairs?.x].join();
-    if (key === this.landKey) return;
-    this.landKey = key;
-    this.clear(this.land);
-    const { w, d } = p.plot;
-    this.box(0, 0, GROUND - 0.5, w, d, 0.5, this.tex('grass'), this.land);
-    this.box(0, 0, GROUND - 1, w, d, 0.5, this.paint('#d8cab0'), this.land);
-    if (front) {
-      const x = Math.max(0.6, Math.min(w - 0.6, front.x));
-      const y = b.bounds.y + b.bounds.d;
-      this.box(x - 0.6, y, GROUND, 1.2, Math.max(0, d - y), 0.02, this.paint('#e7dfcf'), this.land, false);
-    }
-    const free = (x: number, y: number, m: number) => x > m && y > m && x < w - m && y < d - m && !p.rooms.some((r) => x > r.x - m && x < r.x + r.w + m && y > r.y - m && y < r.y + r.d + m) && !(b.stairs && x > b.stairs.x - m && x < b.stairs.x + b.stairs.w + m && y > b.stairs.y - m && y < b.stairs.y + b.stairs.d + m);
-    const spots = [[0.08, 0.93], [0.7, 0.93], [0.8, 0.95], [0.93, 0.72], [0.06, 0.4], [0.55, 0.06]];
-    for (const [fx, fy] of spots) {
-      const [x, y] = [fx * w, fy * d];
-      if (!free(x, y, 0.45) || (front && Math.abs(x - front.x) < 1.2)) continue;
-      for (const [dx, dy, s] of [[0, 0, 0.42], [0.35, 0.12, 0.34], [-0.25, 0.18, 0.3]]) {
-        const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), this.paint('#5f8f52', { flatShading: true }));
-        bush.position.set(this.X(x + dx), GROUND + s * 0.8, this.Z(y + dy));
-        bush.castShadow = true;
-        this.land.add(bush);
+  private lightLane() {
+    this.laneKit?.shine(this.far.sh, this.far.bad);
+    this.laneTrees?.children.forEach((o) => {
+      const m = o as THREE.InstancedMesh;
+      const n = m.geometry.attributes.normal;
+      const gi = m.geometry.attributes.gi as THREE.BufferAttribute;
+      const inside = m.userData.light as (i: number) => number;
+      const c = [0, 0, 0];
+      for (let i = 0; i < n.count; i++) {
+        shine(this.far.sh, 0, n.getX(i), n.getY(i), n.getZ(i), c);
+        const f = inside(i);
+        gi.setXYZ(i, Math.max(0, c[0] * f), Math.max(0, c[1] * f), Math.max(0, c[2] * f));
       }
-    }
-    for (const [x, y] of [[1.1, 1.3], [w - 1.2, 1.2], [w - 1.1, d - 1.4]]) {
-      if (!free(x, y, 0.5)) continue;
-      const tree = new THREE.Group();
-      for (let i = 0; i < 9; i++) {
-        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.62, 7), this.paint('#a08c6c'));
-        seg.position.set(0.02 * i * i * 0.3, 0.3 + i * 0.58, 0);
-        seg.castShadow = true;
-        tree.add(seg);
-      }
-      for (let i = 0; i < 9; i++) {
-        const leaf = new THREE.BufferGeometry();
-        const pts: number[] = [];
-        const at = (t: number, s: number) => [t * 1.9, 0.55 * t - 1.25 * t * t, s * 0.34 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1))];
-        for (let q = 0; q < 6; q++) for (const s of [-1, 1]) {
-          const [a, c] = [q / 6, (q + 1) / 6];
-          const drop = (v: number[]) => [v[0], v[1] - Math.abs(v[2]) * 0.5, v[2]];
-          const tri = s > 0 ? [at(a, 0), drop(at(a, s)), drop(at(c, s)), at(a, 0), drop(at(c, s)), at(c, 0)] : [at(a, 0), drop(at(c, s)), drop(at(a, s)), at(a, 0), at(c, 0), drop(at(c, s))];
-          pts.push(...tri.flat());
-        }
-        leaf.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-        leaf.computeVertexNormals();
-        const m = new THREE.Mesh(leaf, this.paint(i % 2 ? '#5d9155' : '#4e8250', { side: THREE.DoubleSide }));
-        m.position.set(0.44, 5.15, 0);
-        m.rotation.y = (i * Math.PI * 2) / 9;
-        m.castShadow = true;
-        tree.add(m);
-      }
-      tree.position.set(this.X(x), GROUND, this.Z(y));
-      this.land.add(tree);
-      break;
-    }
+      gi.needsUpdate = true;
+    });
   }
 
-  private drawFloor(r: Room) {
-    const t = WALL.outer / 2;
-    const m = r.kind === 'bathroom' ? this.tex('wet') : isOpen(r.kind) || this.state!.project.finish === 'basic' ? this.tex('cement') : this.tex('tile');
-    if (r.floor === 1) {
-      this.box(r.x, r.y, FLOOR_1, r.w, r.d, 0.02, m);
-      return;
+  private askDay() {
+    const s = this.state!;
+    if (!this.worker || !this.question) return this.plain();
+    const key = `${this.keyNow}|${s.hour}|${s.month}|${s.project.plot.road}`;
+    const known = this.saved.get(key);
+    this.asked++;
+    this.tellBusy(!known);
+    if (known) {
+      this.saved.delete(key);
+      this.saved.set(key, known);
+      this.answered = this.asked;
+      return this.use(known, known.w, known.h);
     }
-    const ready = this.state!.early.includes('foundation') && underSlab(this.state!.project, r.id);
-    const first = ready && this.state!.highlight && this.mode === 'orbit' && !(this.state!.project.slab && this.here(SLAB_ID));
-    this.box(r.x - t - 0.04, r.y - t - 0.04, GROUND - 0.02, r.w + 2 * t + 0.08, r.d + 2 * t + 0.08, 0.28, this.paint(first ? COLOR.new : COLOR.base));
-    this.box(r.x, r.y, -0.05, r.w, r.d, 0.05, m);
-    if (isOpen(r.kind)) {
-      for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.d], [r.x + r.w, r.y + r.d]]) {
-        const other = this.state!.project.rooms.some((q) => q !== r && !isOpen(q.kind) && this.here(q.id) && x >= q.x - 0.05 && x <= q.x + q.w + 0.05 && y >= q.y - 0.05 && y <= q.y + q.d + 0.05);
-        if (other) continue;
-        const [cx, cy] = [Math.max(r.x + 0.09, Math.min(r.x + r.w - 0.09, x)), Math.max(r.y + 0.09, Math.min(r.y + r.d - 0.09, y))];
-        this.box(cx - 0.09, cy - 0.09, 0, 0.18, 0.18, Math.max(2.1, roofHeight(this.state!.building, 0, cy)), this.paint(COLOR.wall));
-        this.solids.push({ x: cx - 0.09, y: cy - 0.09, w: 0.18, d: 0.18, z0: 0, z1: 3 });
-      }
-    }
-  }
-
-  private roomOf = (id?: string) => (id ? this.state!.project.rooms.find((r) => r.id === id) : undefined);
-
-  private drawWall(w: Wall, slabHere: boolean) {
-    const { building: b, project: p } = this.state!;
-    const near = [w.a, w.b].map(this.roomOf).filter((r): r is Room => !!r && !isOpen(r.kind) && this.here(r.id));
-    if (!near.length) return;
-    const outside = near.length === 1;
-    const t = outside ? WALL.outer : WALL.inner;
-    const z0 = w.floor ? FLOOR_1 : 0;
-    // A wall under the finished slab stops at the slab. Any other wall runs up to the roof.
-    const capped = !w.floor && slabHere && near.every((r) => underSlab(p, r.id));
-    // Between a room under the slab and one under a sheet roof, it must reach whichever is higher.
-    const meets = !w.floor && slabHere && !capped && near.some((r) => underSlab(p, r.id));
-    const top = (y: number) => (capped ? WALL.height : Math.max(meets ? WALL.height : 0, roofHeight(b, w.floor, y)));
-    const bends = [ridgeOf(b, w.floor), ...(meets ? [b.ridge.ground - b.ridge.half + 1, b.ridge.ground + b.ridge.half - 1] : [])];
-    const fresh = near.some((r) => this.isNew(r.id)) && near.every((r) => this.isNew(r.id) || !outside);
-    const mat = fresh && near.every((r) => this.isNew(r.id)) ? this.paint(COLOR.new) : this.tex('plaster', outside ? '#ffffff' : '#fffdf8');
-    const piece = (s: number, e: number, lo: number, hi?: number) => {
-      if (e - s < 0.01) return;
-      const [x0, x1, y0, y1] = w.dir === 'h' ? [s, e, w.line - t / 2, w.line + t / 2] : [w.line - t / 2, w.line + t / 2, s, e];
-      const cuts = w.dir === 'v' && hi === undefined && !capped ? [y0, ...bends.filter((q) => q > y0 + 0.01 && q < y1 - 0.01).sort((a, c) => a - c), y1] : [y0, y1];
-      for (let i = 0; i + 1 < cuts.length; i++)
-        this.prism(x0, x1, cuts[i], cuts[i + 1], () => z0 + (lo || -0.05), (_, y) => (hi !== undefined ? z0 + hi : w.dir === 'h' ? top(w.line) : top(y)), mat);
-      if (lo < 1 && (hi === undefined || hi > 0.5)) this.solids.push({ x: x0, y: y0, w: x1 - x0, d: y1 - y0, z0, z1: z0 + 2.4 });
-    };
-    // Walls run slightly past their ends so corners close.
-    const ends = t / 2 - 0.005;
-    const list = w.openings.filter((o) => this.here(o.room)).sort((a, c) => a.at - c.at);
-    let pos = w.from - ends;
-    for (const o of list) {
-      const s = w.from + o.at - o.width / 2;
-      const e = s + o.width;
-      piece(pos, s, 0);
-      if (o.sill > 0) piece(s, e, 0, o.sill);
-      piece(s, e, o.head);
-      this.drawOpening(w, o, t, z0);
-      pos = e;
-    }
-    piece(pos, w.to + ends, 0);
-    // A doorway made ready for a later room: the lintel is in and the opening is filled.
-    for (const o of w.openings) {
-      if (o.kind !== 'door' || o.role !== 'inside' || this.here(o.room) || !this.state!.early.includes(`wall:${o.room}`)) continue;
-      const s = w.from + o.at - o.width / 2;
-      const m = this.paint(this.mode === 'orbit' && this.state!.highlight ? COLOR.new : '#ddd0b6');
-      const out = t / 2 + 0.012;
-      const strip = (a: number, c: number, lo: number, hi: number) => (w.dir === 'h' ? this.box(a, w.line - out, z0 + lo, c - a, 2 * out, hi - lo, m) : this.box(w.line - out, a, z0 + lo, 2 * out, c - a, hi - lo, m));
-      strip(s - 0.1, s + o.width + 0.1, o.head, o.head + 0.16);
-      strip(s - 0.05, s, 0, o.head);
-      strip(s + o.width, s + o.width + 0.05, 0, o.head);
+    this.waiting.set(this.asked, key);
+    if (this.inWorker === this.keyNow) this.worker.postMessage({ type: 'day', id: this.asked, day: this.day } satisfies Ask);
+    else {
+      this.inWorker = this.keyNow;
+      // The old light belongs to the old walls.
+      this.light = null;
+      this.mats.shared.uLit.value = 0;
+      this.worker.postMessage({ ...this.question, id: this.asked, day: this.day } satisfies Ask);
     }
   }
+  private tellBusy(b: boolean) {
+    if (b !== this.busy) this.onBusy?.((this.busy = b));
+  }
+  private waiting = new Map<number, string>();
 
-  private drawOpening(w: Wall, o: Opening, t: number, z0: number) {
-    const c = w.from + o.at;
-    const g = new THREE.Group();
-    const put = (x: number, z: number, y: number, lw: number, h: number, th: number, m: THREE.Material, to: THREE.Object3D = g) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(lw, h, th), m);
-      b.position.set(x, z, y);
-      b.castShadow = true;
-      b.receiveShadow = true;
-      to.add(b);
-      return b;
-    };
-    const h = o.head - o.sill;
-    const mid = z0 + o.sill + h / 2;
-    const inside = this.mode !== 'orbit';
-    if (o.kind === 'door') {
-      const frame = this.paint(inside || o.role === 'inside' ? '#8a5a3b' : COLOR.frame);
-      put(-o.width / 2 + 0.025, mid, 0, 0.05, h, t + 0.03, frame);
-      put(o.width / 2 - 0.025, mid, 0, 0.05, h, t + 0.03, frame);
-      put(0, z0 + o.head - 0.025, 0, o.width, 0.05, t + 0.03, frame);
-      const leaf = new THREE.Group();
-      const lw = o.width - 0.1;
-      const s = o.hinge === 'end' ? -1 : 1;
-      put((s * lw) / 2, mid - 0.02, 0, lw, h - 0.05, 0.04, this.tex('wood'), leaf);
-      put(s * (lw - 0.1), z0 + 1, 0.04, 0.12, 0.03, 0.05, this.paint('#c9b27a', { metalness: 0.5, roughness: 0.4 }), leaf);
-      leaf.position.x = s * (-o.width / 2 + 0.05);
-      // In a walk every door stands open, swinging into the room it belongs to.
-      const into = w.b === o.room ? 1 : -1;
-      if (inside) leaf.rotation.y = -s * into * (w.dir === 'h' ? 1 : -1) * 1.5;
-      g.add(leaf);
-    } else {
-      const f = this.paint(COLOR.frame);
-      const glass = inside
-        ? this.mat('glassIn', () => new THREE.MeshStandardMaterial({ color: '#bfe0ec', transparent: true, opacity: 0.22, roughness: 0.1 }))
-        : this.paint(COLOR.glass, { roughness: 0.25 });
-      put(0, mid, 0, o.width, h, 0.02, glass).castShadow = false;
-      const panes = Math.max(1, Math.round(o.width / 0.85));
-      for (let i = 0; i <= panes; i++) put(-o.width / 2 + 0.03 + ((o.width - 0.06) * i) / panes, mid, 0, 0.06, h, t + 0.04, f);
-      for (const z of [z0 + o.sill + 0.03, z0 + o.head - 0.03]) put(0, z, 0, o.width, 0.06, t + 0.04, f);
-      put(0, z0 + o.sill - 0.03, 0, o.width + 0.16, 0.06, t + 0.14, f);
-    }
-    if (w.dir === 'v') g.rotation.y = -Math.PI / 2;
-    g.position.set(this.X(w.dir === 'h' ? c : w.line), 0, this.Z(w.dir === 'h' ? w.line : c));
-    this.house.add(g);
-    // One step outside each outside door.
-    if (o.kind === 'door' && w.floor === 0) {
-      const sides = [w.a, w.b].map((id) => !!id && this.here(id));
-      if (sides[0] !== sides[1]) {
-        const out = sides[0] ? 1 : -1;
-        const depth = 0.4;
-        const from = out > 0 ? w.line + 0.11 : w.line - 0.11 - depth;
-        const m = this.paint('#b9bab3');
-        w.dir === 'h' ? this.box(c - o.width / 2 - 0.15, from, GROUND, o.width + 0.3, depth, 0.15, m) : this.box(from, c - o.width / 2 - 0.15, GROUND, depth, o.width + 0.3, 0.15, m);
-      }
-    }
+  private heard(a: Answer) {
+    const key = this.waiting.get(a.id);
+    if (this.gone || a.id !== this.asked || !key || !this.kit?.packed) return;
+    const { width, height } = this.kit.packed;
+    this.use(a, width, height);
+    this.tellBusy(false);
+    if (!a.done) return;
+    this.answered = a.id;
+    this.tellBusy(false);
+    this.waiting.clear();
+    this.saved.set(key, { ...a, w: width, h: height });
+    if (this.saved.size > 8) this.saved.delete(this.saved.keys().next().value!);
+    this.check();
   }
 
-  private drawSlab() {
-    const { building: b, project: p } = this.state!;
-    const fresh = this.isNew(SLAB_ID);
-    const m = fresh ? this.paint(COLOR.new) : this.tex('cement', '#eef0ea');
-    const t = WALL.outer / 2 + 0.05;
-    const box = boundsOf(b.slab);
-    const edge = (r: Rect) => ({ l: Math.abs(r.x - box.x) < 0.02 ? t : 0, r: Math.abs(r.x + r.w - box.x - box.w) < 0.02 ? t : 0, u: Math.abs(r.y - box.y) < 0.02 ? t : 0, d: Math.abs(r.y + r.d - box.y - box.d) < 0.02 ? t : 0 });
-    for (const r of b.slab) {
-      const e = edge(r);
-      this.box(r.x - e.l, r.y - e.u, WALL.height, r.w + e.l + e.r, r.d + e.u + e.d, WALL.slab, m);
-    }
-    const s = b.stairs;
-    const metal: THREE.BufferGeometry[] = [];
-    /** One straight metal bar between two points, in plan metres and height. */
-    const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t = 0.045) => {
-      const [from, to] = [new THREE.Vector3(this.X(x0), z0, this.Z(y0)), new THREE.Vector3(this.X(x1), z1, this.Z(y1))];
-      const len = from.distanceTo(to);
-      if (len < 0.01) return;
-      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-      metal.push(new THREE.BoxGeometry(t, len, t).applyMatrix4(new THREE.Matrix4().compose(from.add(to).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1))));
-    };
-    /** A safety rail with upright bars close enough that a child cannot slip through. Heights are for the floor at each end. */
-    const fence = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      if (len < 0.05) return;
-      const at = (t: number) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t] as const;
-      bar(x0, y0, z0 + 0.98, x1, y1, z1 + 0.98, 0.06);
-      bar(x0, y0, z0 + 0.1, x1, y1, z1 + 0.1, 0.035);
-      const posts = Math.max(1, Math.ceil(len / 1.3));
-      const n = posts * Math.max(1, Math.ceil(len / posts / 0.12));
-      for (let i = 0; i <= n; i++) {
-        const [x, y, z] = at(i / n);
-        const post = i % (n / posts) === 0;
-        bar(x, y, post ? z : z + 0.1, x, y, z + 0.98, post ? 0.05 : 0.018);
-      }
-    };
-    if (s) {
-      const step = (s.d - 1) / (s.steps - 1);
-      const rise = (FLOOR_1 - GROUND) / s.steps;
-      const sm = fresh ? this.paint(COLOR.new) : this.tex('cement', '#eef0ea');
-      const low = s.up === 'rear' ? s.y + s.d : s.y;
-      const dir = s.up === 'rear' ? -1 : 1;
-      const line = (y: number) => GROUND + (Math.abs(y - low) / step) * rise;
-      const [y0, y1] = s.up === 'rear' ? [s.landing.y + s.landing.d, low] : [low, s.landing.y];
-      // A sloping slab carries the steps, open underneath.
-      this.prism(s.x, s.x + s.w, y0, y1, (_, y) => Math.max(GROUND - 0.1, line(y) - 0.26), (_, y) => line(y), sm);
-      for (let i = 0; i < s.steps - 1; i++) this.box(s.x, Math.min(low + dir * i * step, low + dir * (i + 1) * step), GROUND + rise * i - 0.02, s.w, step, rise + 0.02, sm);
-      this.box(s.landing.x, s.landing.y, FLOOR_1 - 0.2, s.landing.w, s.landing.d, 0.2, sm);
-      const left = s.x < box.x;
-      const [outer, inner] = left ? [s.x + 0.05, s.x + s.w - 0.05] : [s.x + s.w - 0.05, s.x + 0.05];
-      for (const y of [s.landing.y + 0.1, s.landing.y + s.landing.d - 0.1]) this.box(outer - 0.1, y - 0.1, GROUND, 0.2, 0.2, FLOOR_1 - 0.2 - GROUND, sm);
-      const foot = low + dir * step * 0.5;
-      const head = s.up === 'rear' ? s.landing.y + s.landing.d : s.landing.y;
-      const end = s.up === 'rear' ? s.landing.y : s.landing.y + s.landing.d;
-      const lift = (y: number) => line(y) + rise * 0.5;
-      fence(outer, foot, lift(foot), outer, head, FLOOR_1);
-      fence(outer, head, FLOOR_1, outer, end, FLOOR_1);
-      fence(outer, end - dir * 0.05, FLOOR_1, inner, end - dir * 0.05, FLOOR_1);
-      // The side beside the house needs a rail only where there is no wall to lean on.
-      const beside = (y: number) => p.rooms.some((r) => !r.floor && this.here(r.id) && y > r.y - 0.05 && y < r.y + r.d + 0.05 && Math.abs((left ? r.x : r.x + r.w) - (left ? s.x + s.w : s.x)) < 0.3);
-      let from: number | null = null;
-      const cuts = Array.from({ length: 41 }, (_, i) => foot + ((head - foot) * i) / 40);
-      cuts.forEach((y, i) => {
-        const bare = i < 40 && !beside(y);
-        if (bare && from === null) from = y;
-        if (!bare && from !== null) {
-          fence(inner, from, lift(from), inner, y, i === 40 ? FLOOR_1 : lift(y));
-          from = null;
-        }
+  private use(a: Answer, w: number, h: number) {
+    const t = new THREE.DataTexture(a.picture, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    this.pictures?.dispose();
+    this.pictures = t;
+    this.mats.setLight(t);
+    this.light = { sh: a.sh, bad: a.bad };
+    this.spread();
+    this.dirty = 3;
+  }
+
+  /** Gives furniture, trees and grass the light of the place where they stand. */
+  private spread() {
+    if (!this.light || !this.kit) return;
+    const { sh, bad } = this.light;
+    this.kit.shine(sh, bad);
+    if (this.grass) {
+      const gi = this.grass.geometry.attributes.gi as THREE.InstancedBufferAttribute;
+      const c = [0, 0, 0];
+      (this.grass.userData.places as THREE.Matrix4[]).forEach((m, i) => {
+        this.kit!.around('out', sh, bad, m.elements[12], m.elements[13] + 0.2, m.elements[14], 0, 1, 0, c);
+        gi.setXYZ(i, c[0], c[1], c[2]);
       });
+      gi.needsUpdate = true;
     }
-    // Railing wherever the terrace meets the open air, with a gap at the stairs.
-    const upper = p.rooms.filter((r) => r.floor === 1 && this.here(r.id));
-    const inSlab = (x: number, y: number) => b.slab.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.d);
-    const bars = (x0: number, y0: number, x1: number, y1: number) => {
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      if (len < 0.05) return;
-      const horizontal = Math.abs(x1 - x0) > Math.abs(y1 - y0);
-      fence(x0, y0, FLOOR_1, x1, y1, FLOOR_1);
-      this.solids.push(horizontal ? { x: Math.min(x0, x1), y: y0 - 0.05, w: len, d: 0.1, z0: FLOOR_1, z1: FLOOR_1 + 1 } : { x: x0 - 0.05, y: Math.min(y0, y1), w: 0.1, d: len, z0: FLOOR_1, z1: FLOOR_1 + 1 });
-    };
-    const covered = (x: number, y: number) => upper.some((r) => x > r.x - 0.05 && x < r.x + r.w + 0.05 && y > r.y - 0.05 && y < r.y + r.d + 0.05);
-    const cell = 0.1;
-    const edges = (dir: 'h' | 'v') => {
-      const lines = new Set(b.slab.flatMap((r) => (dir === 'h' ? [r.y, r.y + r.d] : [r.x, r.x + r.w])).map((v) => Math.round(v * 10) / 10));
-      for (const line of lines) {
-        let start: number | null = null;
-        const [lo, hi] = dir === 'h' ? [box.x, box.x + box.w] : [box.y, box.y + box.d];
-        for (let q = lo; q <= hi + cell; q += cell) {
-          const m2 = q + cell / 2;
-          const [ax, ay, bx, by] = dir === 'h' ? [m2, line - 0.05, m2, line + 0.05] : [line - 0.05, m2, line + 0.05, m2];
-          const sa = inSlab(ax, ay);
-          const sb = inSlab(bx, by);
-          let need = q < hi - 0.01 && sa !== sb && !(sa ? covered(ax, ay) : covered(bx, by));
-          if (need && s && dir === 'v' && Math.min(Math.abs(line - s.x - s.w), Math.abs(line - s.x)) < 0.2 && m2 > s.landing.y && m2 < s.landing.y + s.landing.d) need = false;
-          if (need && start === null) start = q;
-          if (!need && start !== null) {
-            dir === 'h' ? bars(start, line, q, line) : bars(line, start, line, q);
-            start = null;
-          }
-        }
+    for (const f of this.fans) {
+      const { x, y, z } = f.userData.place;
+      const gi = f.geometry.attributes.gi as THREE.BufferAttribute;
+      const n = f.geometry.attributes.normal;
+      const c = [0, 0, 0];
+      for (let i = 0; i < gi.count; i++) {
+        this.kit.around(f.userData.zone, sh, bad, x, y, z, n.getX(i), -Math.abs(n.getY(i)), n.getZ(i), c);
+        gi.setXYZ(i, c[0], c[1], c[2]);
       }
-    };
-    edges('h');
-    edges('v');
-    if (metal.length) {
-      const m3 = new THREE.Mesh(mergeGeometries(metal)!, this.paint(COLOR.rail, { roughness: 0.5, metalness: 0.3 }));
-      metal.forEach((g) => g.dispose());
-      m3.castShadow = true;
-      this.house.add(m3);
+      gi.needsUpdate = true;
     }
   }
 
-  private drawRoofs(rooms: Room[], slabHere: boolean) {
-    const { building: b, project: p } = this.state!;
-    const over = 0.45;
-    for (const r of rooms) {
-      if (r.floor === 0 && slabHere && underSlab(p, r.id)) continue;
-      const peers = rooms.filter((q) => q !== r && q.floor === r.floor);
-      // Overhang only where the roof meets open air, not where it meets the slab or an upstairs wall.
-      const side = (x: number, y: number) => {
-        if (r.floor === 0 && slabHere && b.slab.some((q) => x > q.x - 0.2 && x < q.x + q.w + 0.2 && y > q.y - 0.2 && y < q.y + q.d + 0.2)) return 0;
-        return peers.some((q) => x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.d && !(slabHere && underSlab(p, q.id) && r.floor === 0)) ? 0 : over;
-      };
-      const x0 = r.x - Math.min(side(r.x - 0.3, r.y + 0.3), side(r.x - 0.3, r.y + r.d - 0.3));
-      const x1 = r.x + r.w + Math.min(side(r.x + r.w + 0.3, r.y + 0.3), side(r.x + r.w + 0.3, r.y + r.d - 0.3));
-      const y0 = r.y - Math.min(side(r.x + 0.3, r.y - 0.3), side(r.x + r.w - 0.3, r.y - 0.3));
-      const y1 = r.y + r.d + Math.min(side(r.x + 0.3, r.y + r.d + 0.3), side(r.x + r.w - 0.3, r.y + r.d + 0.3));
-      const clay = r.floor === 1;
-      const m = this.tex(clay ? 'clay' : 'sheet');
-      const h = (y: number) => roofHeight(b, r.floor, y);
-      const mid = ridgeOf(b, r.floor);
-      const cuts = [y0, ...(mid > y0 + 0.02 && mid < y1 - 0.02 ? [mid] : []), y1];
-      for (let i = 0; i + 1 < cuts.length; i++) this.prism(x0, x1, cuts[i], cuts[i + 1], (_, y) => h(y) + 0.01, (_, y) => h(y) + 0.09, m);
-      if (cuts.length === 3) this.box(x0, mid - 0.12, h(mid) + 0.05, x1 - x0, 0.24, 0.07, this.paint(clay ? '#a54827' : '#8599a1'));
-    }
+  /** Without the calculation the house still shows, in even light. */
+  private plain() {
+    this.worker = null;
+    this.tellBusy(false);
+    this.light = { sh: this.evenly(), bad: new Uint8Array((this.question?.probes.length ?? 0) / 3) };
+    this.spread();
+    this.answered = this.asked;
+    this.mats.shared.uLit.value = 1;
+    this.dirty = 3;
+    this.check();
   }
-
-  private drawFuture(slabHere: boolean) {
-    const { project: p, building: b } = this.state!;
-    const boxes: { r: Rect; z: number; h: number }[] = p.rooms.filter((r) => !this.here(r.id)).map((r) => ({ r, z: r.floor ? FLOOR_1 : GROUND + 0.02, h: r.floor ? 3 : 2.9 }));
-    if (p.slab && !slabHere && !p.rooms.some((r) => r.floor === 1)) boxes.push(...b.slab.map((r) => ({ r, z: WALL.height, h: WALL.slab })));
-    for (const { r, z, h } of boxes) {
-      const g = new THREE.BoxGeometry(r.w - 0.04, h, r.d - 0.04);
-      const fill = new THREE.Mesh(g, this.mat('later', () => new THREE.MeshBasicMaterial({ color: COLOR.later, transparent: true, opacity: 0.09, depthWrite: false })));
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g), this.mat('dash', () => new THREE.LineDashedMaterial({ color: COLOR.later, dashSize: 0.22, gapSize: 0.14 })));
-      lines.computeLineDistances();
-      for (const o of [fill, lines]) {
-        o.position.set(this.X(r.x + r.w / 2), z + h / 2, this.Z(r.y + r.d / 2));
-        this.house.add(o);
-      }
-    }
-  }
-
-  private drawItem(f: Furniture, r: Room) {
-    const g = new THREE.Group();
-    const z = r.floor ? FLOOR_1 + 0.02 : 0;
-    const add = (x: number, y: number, z0: number, w: number, d: number, h: number, c: string, extra?: THREE.MeshStandardMaterialParameters) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.paint(c, extra));
-      m.position.set(x, z0 + h / 2, y);
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
-    };
-    const round = (x: number, y: number, z0: number, rad: number, h: number, c: string, flat = 1) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.9, h, 20), this.paint(c));
-      m.position.set(x, z0 + h / 2, y);
-      m.scale.z = flat;
-      m.castShadow = true;
-      g.add(m);
-    };
-    const { w, d } = f;
-    const B = -d / 2;
-    const legs = (h: number, c: string, i = 0.05) => { for (const sx of [-1, 1]) for (const sy of [-1, 1]) add(sx * (w / 2 - i), sy * (d / 2 - i), 0, 0.05, 0.05, h, c); };
-    switch (f.item) {
-      case 'bed':
-        add(0, B + 0.04, 0, w, 0.08, 1, '#8a5a3b'); add(0, 0.03, 0.12, w, d - 0.08, 0.2, '#8a5a3b'); add(0, 0.04, 0.32, w - 0.06, d - 0.14, 0.18, '#f6f3ea');
-        add(0, d * 0.16, 0.48, w, d * 0.64, 0.05, '#3f78b5'); for (const s of [-1, 1]) add(s * w * 0.23, B + 0.36, 0.5, w * 0.38, 0.36, 0.1, '#ffffff'); break;
-      case 'wardrobe': add(0, 0, 0, w, d, 2, '#a9774f'); add(0, d / 2, 0.05, 0.015, 0.02, 1.9, '#7b5233'); for (const s of [-1, 1]) add(s * 0.06, d / 2 + 0.02, 0.95, 0.02, 0.03, 0.16, '#e0d2ab'); break;
-      case 'desk': add(0, 0, 0.7, w, d, 0.04, '#b98a5e'); legs(0.7, '#6d6a62'); add(0, B + 0.12, 0.74, 0.5, 0.03, 0.32, '#39434a'); add(0, d / 2 + 0.2, 0, 0.42, 0.42, 0.44, '#6f8f86'); break;
-      case 'sofa': add(0, 0.05, 0.1, w, d - 0.1, 0.32, '#5f8d86'); add(0, B + 0.1, 0.1, w, 0.2, 0.7, '#527c76'); for (const s of [-1, 1]) add(s * (w / 2 - 0.09), 0.02, 0.1, 0.18, d - 0.04, 0.5, '#527c76');
-        for (const s of [-1, 1]) { add(s * w * 0.21, 0.09, 0.42, w * 0.4, d - 0.32, 0.1, '#6d9b93'); add(s * w * 0.3, B + 0.27, 0.5, 0.4, 0.13, 0.34, '#e2b65a'); } break;
-      case 'coffee': add(0, 0, 0.34, w, d, 0.05, '#b98a5e'); legs(0.34, '#8a5a3b', 0.08); add(0.1, 0, 0.39, 0.26, 0.18, 0.03, '#6f8f86'); break;
-      case 'tv': add(0, 0, 0, w, d, 0.45, '#b98a5e'); add(0, B + 0.12, 0.55, 1.15, 0.05, 0.65, '#20272b', { roughness: 0.3 }); add(0, B + 0.12, 0.45, 0.3, 0.12, 0.1, '#20272b'); break;
-      case 'dining': add(0, 0, 0.7, w, 0.8, 0.05, '#b98a5e'); for (const sx of [-1, 1]) for (const sy of [-1, 1]) { add(sx * (w / 2 - 0.1), sy * 0.3, 0, 0.05, 0.05, 0.7, '#8a5a3b'); add(sx * w * 0.264, sy * (d / 2 - 0.21), 0, 0.38, 0.38, 0.44, '#c79f72'); } break;
-      case 'counter': add(0, 0, 0, w, d, 0.84, '#e9e4d8'); add(0, 0, 0.84, w + 0.02, d + 0.02, 0.05, '#4d5557'); add(-w * 0.25, 0, 0.885, 0.5, 0.38, 0.012, '#c5cdd0', { metalness: 0.6, roughness: 0.3 }); add(-w * 0.25, B + 0.08, 0.88, 0.03, 0.03, 0.26, '#c5cdd0', { metalness: 0.7, roughness: 0.3 });
-        for (const s of [0, 1]) round(w * 0.17 + s * 0.3, 0, 0.89, 0.1, 0.03, '#22282a'); for (let i = 1; i < 4; i++) add(-w / 2 + (w * i) / 4, d / 2 + 0.002, 0.06, 0.012, 0.01, 0.74, '#cfc8b8'); if (!f.underWindow) add(0, B + 0.17, 1.5, w * 0.6, 0.32, 0.6, '#e9e4d8'); break;
-      case 'fridge': add(0, 0, 0, w, d, 1.65, '#dfe4e5', { roughness: 0.4 }); add(0, d / 2 + 0.003, 1.1, w, 0.01, 0.015, '#a9b1b3'); add(-w * 0.38, d / 2 + 0.03, 0.75, 0.03, 0.04, 0.3, '#9aa3a5'); break;
-      case 'toilet': add(0, B + 0.09, 0.35, 0.4, 0.17, 0.4, '#ffffff', { roughness: 0.3 }); round(0, 0.08, 0, 0.19, 0.4, '#ffffff', 1.3); break;
-      case 'basin': add(0, 0, 0.76, w, d, 0.12, '#ffffff', { roughness: 0.3 }); round(0, 0, 0, 0.08, 0.76, '#ffffff'); add(0, B + 0.05, 0.88, 0.03, 0.03, 0.12, '#c5cdd0', { metalness: 0.7, roughness: 0.3 }); add(0, B + 0.012, 1.2, 0.45, 0.02, 0.6, '#cfe3ea', { roughness: 0.1, metalness: 0.4 }); break;
-      case 'shower': add(0, 0, 0, w, d, 0.04, '#dfe8ea'); add(0, B + 0.05, 0.04, 0.03, 0.03, 2, '#c5cdd0', { metalness: 0.7, roughness: 0.3 }); add(0, B + 0.17, 2.02, 0.2, 0.26, 0.03, '#c5cdd0', { metalness: 0.7, roughness: 0.3 }); break;
-      case 'shelf': for (let i = 0; i < 5; i++) add(0, 0, 0.1 + i * 0.42, w, d, 0.03, '#b98a5e'); for (const s of [-1, 1]) add(s * (w / 2), 0, 0, 0.04, d, 1.85, '#8a5a3b'); for (let i = 0; i < 8; i++) add(-w * 0.38 + (i % 4) * w * 0.25, 0, 0.13 + Math.floor(i / 4) * 0.84, 0.22, d * 0.6, 0.24, ['#d98b4e', '#6f8f86', '#e2c36b', '#3f78b5'][i % 4]); break;
-      case 'table': add(0, 0, 0, w, d, 0.9, '#c79f72'); add(0, 0, 0.9, w + 0.06, d + 0.06, 0.04, '#8a5a3b'); break;
-      case 'bench': add(0, 0, 0.4, w, d, 0.05, '#8a5a3b'); legs(0.4, '#6d4a2f'); add(0, B + 0.03, 0.45, w, 0.04, 0.45, '#8a5a3b'); break;
-    }
-    g.position.set(this.X(f.x), z, this.Z(f.y));
-    g.rotation.y = (-f.turn * Math.PI) / 2;
-    this.house.add(g);
-    if (f.item === 'shower') return;
-    const [fw, fd] = f.turn % 2 ? [d, w] : [w, d];
-    this.solids.push({ x: f.x - fw / 2, y: f.y - fd / 2, w: fw, d: fd, z0: z, z1: z + 1 });
+  private evenly() {
+    const n = (this.question?.probes.length ?? 0) / 3;
+    const out = new Float32Array(n * SIDES);
+    for (let i = 0; i < n; i++) out.set(this.far.sh.subarray(0, SIDES).map((v) => v * 0.6), i * SIDES);
+    return out;
   }
 
   // ---------------------------------------------------------------- walking
@@ -767,45 +811,18 @@ export class HouseScene {
 
   private startTour() {
     const path = this.path();
-    if (path.length < 2) return this.enter();
     this.enter();
+    if (path.length < 2) return;
     this.tour = { path, i: 1, hold: 0.6 };
   }
 
-  /** Height of the stairs at a point, or null beside them. */
-  private stairAt(x: number, y: number): number | null {
-    const s = this.state!.building.stairs;
-    if (!s || !this.state!.project.slab || !this.here(SLAB_ID) || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.d) return null;
-    if (y > s.landing.y && y < s.landing.y + s.landing.d) return FLOOR_1;
-    const run = s.d - 1;
-    const t = s.up === 'rear' ? (s.y + s.d - y) / run : (y - s.y) / run;
-    return GROUND + (FLOOR_1 - GROUND) * Math.max(0, Math.min(1, t + 0.05));
+  private legs: Walker | null = null;
+  private walker(): Walker {
+    return (this.legs ??= new Walker(this.state!.project, this.state!.building, this.here, this.solids));
   }
-
-  /** Height of the floor under a point, for someone who is at height z now. */
-  private floorAt(x: number, y: number, z: number): number {
-    const { building: b, project: p } = this.state!;
-    if (p.slab && this.here(SLAB_ID)) {
-      const h = this.stairAt(x, y);
-      if (h !== null && Math.abs(h - z) < 0.7) return h;
-      if (z > 1.8 && b.slab.some((r) => x > r.x - 0.15 && x < r.x + r.w + 0.15 && y > r.y - 0.15 && y < r.y + r.d + 0.15)) return FLOOR_1;
-    }
-    return p.rooms.some((r) => r.floor === 0 && this.here(r.id) && x > r.x - 0.15 && x < r.x + r.w + 0.15 && y > r.y - 0.15 && y < r.y + r.d + 0.15) ? 0 : GROUND;
-  }
-
-  private blocked(x: number, y: number, z: number, rad = 0.2): boolean {
-    const { plot } = this.state!.project;
-    if (x < rad || y < rad || x > plot.w - rad || y > plot.d - rad) return true;
-    // Nobody walks under the stairs, up through them, or over an edge.
-    for (const [dx, dy] of [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]]) {
-      const h = this.stairAt(x + dx, y + dy);
-      if (h !== null && h - z > 0.7) return true;
-      if (z - this.floorAt(x + dx, y + dy, z) > 0.6) return true;
-    }
-    const f = this.floorAt(x, y, z);
-    if (f - z > 0.5) return true;
-    return this.solids.some((q) => z + 0.45 < q.z1 && z + 1.5 > q.z0 && x > q.x - rad && x < q.x + q.w + rad && y > q.y - rad && y < q.y + q.d + rad);
-  }
+  private floorAt = (x: number, y: number, z: number) => this.walker().floorAt(x, y, z);
+  private blocked = (x: number, y: number, z: number, rad = BODY) => this.walker().blocked(x, y, z, rad);
+  private solidAt = () => this.blocked(this.me.x, this.me.y, this.me.z, 0.02);
 
   private setRoom(id: string | null) {
     if (id === this.roomNow) return;
@@ -813,22 +830,92 @@ export class HouseScene {
     this.onRoom?.(id);
   }
 
+  /** The spot on the floor under a point of the screen, stopping in front of walls. */
+  private floorUnder(cx: number, cy: number): { x: number; y: number; z: number } | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Vector3(((cx - r.left) / r.width) * 2 - 1, 1 - ((cy - r.top) / r.height) * 2, 0.5).unproject(this.camera).sub(this.camera.position).normalize();
+    if (ray.y > -0.02) return null;
+    const me = this.me;
+    const { plot } = this.state!.project;
+    // March over the floor, so stairs and the step at the door are found too.
+    let last: { x: number; y: number; z: number } | null = null;
+    let z = me.z;
+    const eye = this.camera.position;
+    for (let far = 0.4; far < 24; far += 0.08) {
+      const x = eye.x + ray.x * far + plot.w / 2;
+      const y = eye.z + ray.z * far + plot.d / 2;
+      const h = eye.y + ray.y * far;
+      if (x < 0 || y < 0 || x > plot.w || y > plot.d) break;
+      if (this.solids.some((q) => h > q.z0 && h < q.z1 && x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.d)) break;
+      const f = this.floorAt(x, y, z);
+      if (Math.abs(f - z) < 0.75) z = f;
+      last = { x, y, z };
+      if (h <= z + 0.02) return last;
+    }
+    return last && last.z < eye.y ? last : null;
+  }
+
+  private point(cx: number, cy: number) {
+    if (this.mode !== 'walk' || this.route.length) return;
+    const p = this.floorUnder(cx, cy);
+    this.ring.visible = !!p && !this.blocked(p.x, p.y, p.z);
+    if (p) this.ring.position.set(this.X(p.x), p.z + 0.025, this.Z(p.y));
+  }
+
+  private walkTo(cx: number, cy: number) {
+    const p = this.floorUnder(cx, cy);
+    if (!p) return;
+    this.route = this.walker().find(this.me, p);
+    const end = this.route[this.route.length - 1];
+    this.ring.visible = !!end;
+    if (end) this.ring.position.set(this.X(end.x), this.floorAt(end.x, end.y, p.z) + 0.025, this.Z(end.y));
+  }
+
   private walk(dt: number) {
     const me = this.me;
     const k = (...a: string[]) => a.some((q) => this.keys.has(q));
     const turn = Number(k('arrowleft', 'q')) - Number(k('arrowright', 'e'));
-    me.yaw += turn * dt * 1.9;
+    this.look.yaw += turn * dt * 1.7;
     let f = Number(k('w', 'arrowup')) - Number(k('s', 'arrowdown')) - this.stick.y;
     let r = Number(k('d')) - Number(k('a')) + this.stick.x;
     const len = Math.hypot(f, r);
-    if (len > 1) { f /= len; r /= len; }
-    if (len > 0.05) {
-      const v = 2.3 * dt;
-      const dx = (-Math.sin(me.yaw) * f + Math.cos(me.yaw) * r) * v;
-      const dy = (-Math.cos(me.yaw) * f - Math.sin(me.yaw) * r) * v;
+    if (len > 1) (f /= len), (r /= len);
+    // Turning and walking start and stop softly.
+    const soft = 1 - Math.exp(-dt * 16);
+    const [dy, dp] = [this.look.yaw * soft, this.look.pitch * soft];
+    me.yaw += dy;
+    this.look.yaw -= dy;
+    me.pitch = Math.max(-1.25, Math.min(1.25, me.pitch + dp));
+    this.look.pitch -= dp;
+    const go = this.route[0];
+    if (go) {
+      const [x, y] = [go.x - me.x, go.y - me.y];
+      const dist = Math.hypot(x, y);
+      if (dist < 0.08) {
+        this.route.shift();
+        if (!this.route.length) this.ring.visible = false;
+      } else {
+        const left = this.route.reduce((s, q, i) => s + (i ? Math.hypot(q.x - this.route[i - 1].x, q.y - this.route[i - 1].y) : dist), 0);
+        const v = Math.min(dist, dt * Math.min(2.4, 0.5 + left * 2.2));
+        me.x += (x / dist) * v;
+        me.y += (y / dist) * v;
+        // Look where the way leads, unless the person is looking around.
+        if (!this.drag && dist > 0.25) me.yaw += turnTo(me.yaw, Math.atan2(-x, -y)) * Math.min(1, dt * 2.6);
+      }
+    }
+    const grip = 1 - Math.exp(-dt * 11);
+    this.speed.f += (f - this.speed.f) * grip;
+    this.speed.r += (r - this.speed.r) * grip;
+    if (!go && Math.hypot(this.speed.f, this.speed.r) > 0.02) {
+      const v = 2.4 * dt;
+      const dx = (-Math.sin(me.yaw) * this.speed.f + Math.cos(me.yaw) * this.speed.r) * v;
+      const dz = (-Math.cos(me.yaw) * this.speed.f - Math.sin(me.yaw) * this.speed.r) * v;
       const stuck = this.blocked(me.x, me.y, me.z);
       if (stuck || !this.blocked(me.x + dx, me.y, me.z)) me.x += dx;
-      if (stuck || !this.blocked(me.x, me.y + dy, me.z)) me.y += dy;
+      if (stuck || !this.blocked(me.x, me.y + dz, me.z)) me.y += dz;
+      const { plot } = this.state!.project;
+      me.x = Math.max(0.2, Math.min(plot.w - 0.2, me.x));
+      me.y = Math.max(0.2, Math.min(plot.d - 0.2, me.y));
     }
     me.z += (this.floorAt(me.x, me.y, me.z) - me.z) * Math.min(1, dt * 9);
   }
@@ -849,9 +936,7 @@ export class HouseScene {
       t.hold = to.room ? 2.6 : 0;
       if (to.room) t.i--, (t.path[t.i] = { ...to, room: undefined });
     } else {
-      const want = Math.atan2(-dx, -dy);
-      let turn = want - me.yaw;
-      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const turn = turnTo(me.yaw, Math.atan2(-dx, -dy));
       me.yaw += turn * Math.min(1, dt * 3.2);
       const v = Math.min(dist, 1.45 * dt * Math.max(0.12, Math.cos(turn)));
       me.x += (dx / dist) * v;
@@ -861,38 +946,191 @@ export class HouseScene {
     me.z += (this.floorAt(me.x, me.y, me.z) - me.z) * Math.min(1, dt * 7);
   }
 
+  // ---------------------------------------------------------------- drawing
+
+  /** The eye gets used to the light around it, but not completely, as a good camera would show it. */
+  private adapt(speed: number): boolean {
+    const total = this.outside();
+    let around = total * 0.42;
+    if (this.mode !== 'orbit' && this.light && this.kit) {
+      const p = this.camera.position;
+      const inside = this.kit.at(this.light.sh, this.light.bad, p.x, p.y, p.z);
+      around = Math.max(0.004, inside.id === 'out' ? total * 0.42 : inside.light);
+    } else if (this.mode !== 'orbit' && this.roomNow) around = this.far.open * 0.35;
+    // An evening should still look like an evening.
+    const open = (KEY / total) * (1 - 0.45 * this.day.lamps);
+    const gain = Math.min(45, (total * 0.42) / around);
+    const want = open * (gain < 1 ? gain : Math.pow(gain, 0.82)) * (1 + 0.4 * Math.max(0, Math.min(1, (gain - 1) / 3)));
+    const change = (want - this.exposure) * Math.min(1, speed);
+    this.exposure += change;
+    const dim = this.mode === 'orbit' ? 1 : Math.min(1, 2.1 / (this.exposure / open));
+    this.mats.shared.uDim.value = this.sky.mesh.material.uniforms.uDim.value = dim;
+    const f = 1 / this.exposure;
+    this.ring.material.color.setRGB(f, f, f * 0.96);
+    for (const o of this.later.children) ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setRGB(0.05 * f, 0.22 * f, 0.75 * f);
+    return Math.abs(change) > this.exposure * 0.002;
+  }
+
+  /** Polished floors show a soft picture of the room. */
+  private reflect() {
+    const u = this.mats.shared;
+    u.uMirrorOn.value = 0;
+    if (!this.mirror || this.mode === 'orbit' || !this.roomNow) return;
+    const level = this.me.z > 1.5 ? FLOOR_1 + 0.02 : 0;
+    const c = this.mirror.camera;
+    const from = this.camera;
+    c.projectionMatrix.copy(from.projectionMatrix);
+    c.position.set(from.position.x, 2 * level - from.position.y, from.position.z);
+    const e = new THREE.Euler().setFromQuaternion(from.quaternion, 'YXZ');
+    c.rotation.set(-e.x, e.y, 0, 'YXZ');
+    c.updateMatrixWorld();
+    // Cut away everything below the floor.
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -level - 0.004).applyMatrix4(c.matrixWorldInverse);
+    const cut = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const m = c.projectionMatrix.elements;
+    const q = new THREE.Vector4((Math.sign(cut.x) + m[8]) / m[0], (Math.sign(cut.y) + m[9]) / m[5], -1, (1 + m[10]) / m[14]);
+    cut.multiplyScalar(2 / cut.dot(q));
+    [m[2], m[6], m[10], m[14]] = [cut.x, cut.y, cut.z + 1, cut.w];
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+    u.uMirrorMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    const old = this.renderer.getRenderTarget();
+    if (this.grass) this.grass.visible = false;
+    u.uMirror.value = null;
+    this.renderer.setRenderTarget(this.mirror.target);
+    this.renderer.clear();
+    this.renderer.render(this.scene, c);
+    u.uMirror.value = this.mirror.target.texture;
+    this.renderer.setRenderTarget(old);
+    if (this.grass) this.grass.visible = true;
+    u.uMirrorOn.value = 1;
+    u.uMirrorY.value = level;
+  }
+
+  /** From above, nothing may stand between the viewer and the family's house. */
+  private clearView() {
+    const walk = this.mode !== 'orbit';
+    const c = this.camera.position;
+    const far = Math.hypot(c.x, c.z);
+    this.lots.forEach((g, name) => {
+      if (name === 'wires') return void (g.visible = walk);
+      const [x, z] = name.split(':').slice(1).map(Number);
+      const along = (x * c.x + z * c.z) / far;
+      const aside = Math.abs(x * c.z - z * c.x) / far;
+      g.visible = walk || along < 6 || aside > 8.5 + along * 0.12 || c.y > 3.4 * Math.max(1, (far - along) * 0.4 + 6);
+    });
+  }
+
+  private draw() {
+    this.clearView();
+    this.reflect();
+    this.post.render(this.scene, this.camera, this.exposure, this.mode === 'orbit' ? 0.9 : 0.42, this.state?.around || this.mode !== 'orbit' ? 0.05 + 0.06 * this.day.lamps : 0);
+    if (!this.proven) this.prove();
+    this.onFrame?.();
+  }
+  /** The first frame of each quality is checked. If the graphics chip refuses it, a simpler quality takes over. */
+  private proven = false;
+  private prove() {
+    this.proven = true;
+    const gl = this.renderer.getContext();
+    let wrong = false;
+    for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) wrong = true;
+    if (!wrong || gl.isContextLost() || this.level === 'low') return;
+    this.apply(this.level === 'high' ? 'medium' : 'low');
+  }
+
   private tick = (now: number) => {
+    if (this.gone) return;
     this.frame = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.05, (now - this.last) / 1000 || 0);
+    const real = Math.max(0, (now - this.last) / 1000 || 0);
+    const dt = Math.min(0.05, real);
     this.last = now;
-    if (!this.state) return;
-    if (this.mode === 'orbit') this.orbit.update();
-    else {
-      this.mode === 'tour' ? this.follow(dt) : this.walk(dt);
+    const s = this.state;
+    if (!s || document.hidden || this.paused) return;
+    const u = this.mats.shared;
+    if (this.light && u.uLit.value < 1) {
+      u.uLit.value = this.calm ? 1 : Math.min(1, u.uLit.value + Math.min(0.2, real) * 2.2);
+      this.dirty = Math.max(1, this.dirty);
+    }
+    if (this.rise < 1) {
+      this.rise = Math.min(1, this.rise + Math.min(0.2, real) / 1.3);
+      const t = 1 - (1 - this.rise) ** 3;
+      this.fresh.scale.y = Math.max(0.001, t);
+      this.fresh.position.y = GROUND * (1 - t);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dirty = Math.max(1, this.dirty);
+    }
+    const moving = this.mode !== 'orbit';
+    if (moving) {
+      // On a slow device one frame covers a longer time, taken in short steps so nobody slips through a wall.
+      if (!this.fly || this.fly.t > 0.75) for (let left = Math.min(0.3, real); left > 0.001 && this.mode !== 'orbit'; left -= 0.04) {
+        const step = Math.min(0.04, left);
+        this.mode === 'tour' ? this.follow(step) : this.walk(step);
+      }
+      if ((this.mode as ViewMode) === 'orbit') return;
       const me = this.me;
       this.camera.position.set(this.X(me.x), me.z + EYE, this.Z(me.y));
       this.camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
-      const r = this.state.project.rooms.find((q) => this.here(q.id) && (q.floor ? me.z > 2 : me.z < 1.5) && me.x > q.x && me.x < q.x + q.w && me.y > q.y && me.y < q.y + q.d);
+      const r = s.project.rooms.find((q) => this.here(q.id) && (q.floor ? me.z > 2 : me.z < 1.5) && me.x > q.x && me.x < q.x + q.w && me.y > q.y && me.y < q.y + q.d);
       this.setRoom(r?.id ?? null);
-      this.dirty = true;
+      if (Math.abs(me.x - this.told.x) + Math.abs(me.y - this.told.y) > 0.02 || Math.abs(me.yaw - this.told.yaw) > 0.02) {
+        this.told = { x: me.x, y: me.y, yaw: me.yaw };
+        this.onPlace?.({ x: me.x, y: me.y, yaw: me.yaw, floor: me.z > 1.5 ? 1 : 0 });
+      }
+      u.uTime.value += dt;
+      this.sky.mesh.material.uniforms.uTime.value += dt;
+      if (!this.calm) this.spin += dt * 2.6;
+      for (const f of this.fans) {
+        const { x, y, z } = f.userData.place;
+        f.setMatrixAt(0, new THREE.Matrix4().makeRotationY(this.spin).setPosition(x, y, z));
+        f.instanceMatrix.needsUpdate = true;
+      }
+      this.dirty = Math.max(1, this.dirty);
+    } else if (!this.fly) this.orbit.update(dt);
+    if (this.fly) {
+      const f = this.fly;
+      f.t = Math.min(1, f.t + Math.min(0.2, real) / f.long);
+      const t = ease(f.t);
+      const [p, q] = [this.camera.position.clone(), this.camera.quaternion.clone()];
+      const goal = moving ? WALK_FOV : ORBIT_FOV;
+      this.camera.position.lerpVectors(f.p, p, t);
+      this.camera.quaternion.slerpQuaternions(f.q, q, t);
+      this.camera.fov = f.fov + (goal - f.fov) * t;
+      this.camera.updateProjectionMatrix();
+      this.dirty = Math.max(1, this.dirty);
+      this.adapt(dt * 3);
+      this.draw();
+      if (!moving) (this.camera.position.copy(p), this.camera.quaternion.copy(q));
+      if (f.t >= 1) {
+        this.fly = null;
+        this.camera.fov = goal;
+        this.camera.updateProjectionMatrix();
+        this.dirty = 2;
+      }
+      return;
     }
-    if (!this.dirty) return;
-    this.dirty = false;
-    this.renderer.render(this.scene, this.camera);
+    if (this.adapt(moving ? dt * 3.5 : 1)) this.dirty = Math.max(1, this.dirty);
+    if (!this.dirty) return void (this.slow = { n: 0, ms: 0 });
+    this.dirty--;
+    this.draw();
+    this.pace(real);
   };
-}
 
-/** Texture coordinates in metres, so patterns keep the same size on every surface. */
-function worldUv(g: THREE.BoxGeometry, cx: number, cy: number, cz: number) {
-  const p = g.attributes.position;
-  const n = g.attributes.normal;
-  const uv = g.attributes.uv;
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i) + cx, p.getY(i) + cy, p.getZ(i) + cz];
-    if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, x, z);
-    else if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, z, y);
-    else uv.setXY(i, x, y);
+  /** Keeps movement smooth on weak devices by drawing fewer pixels first and fewer effects after that. */
+  private pace(real: number) {
+    if (this.wish !== 'auto' || real > 0.4 || real <= 0) return;
+    this.slow.n++;
+    this.slow.ms += real * 1000;
+    if (this.slow.n < 45) return;
+    const mean = this.slow.ms / this.slow.n;
+    this.slow = { n: 0, ms: 0 };
+    if (mean < 30) return;
+    if (this.scale > 0.75) {
+      this.scale *= 0.84;
+      this.resize();
+    } else if (this.level !== 'low') {
+      this.scale = 1;
+      this.apply(this.level === 'high' ? 'medium' : 'low');
+    }
   }
 }
 
-export const roomArea = area;
